@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>实时字幕设置</title>
+  <link rel="stylesheet" href="/static/settings.css">
+</head>
+<body>
+  <main class="layout">
+    <header>
+      <div><h1>OBS 实时字幕</h1><p>本地离线语音识别与透明字幕源</p></div>
+      <div class="session-actions"><span id="status">读取状态...</span><button id="toggle" class="primary">启动字幕</button></div>
+    </header>
+
+    <section class="card">
+      <h2>音频与识别</h2>
+      <div class="grid">
+        <label>音频类型<select id="device_kind"><option value="microphone">麦克风输入</option><option value="loopback">系统输出</option></select></label>
+        <label>音频设备<select id="device_id"><option>正在读取...</option></select></label>
+        <label>模型<select id="model_size"><option value="base">base（极速）</option><option value="small">small（轻量）</option><option value="medium">medium（较准确）</option><option value="turbo">turbo（速度与准确率平衡）</option><option value="large-v3">large-v3（最高准确率，推荐 3080）</option></select></label>
+        <label>运算设备<select id="compute_preference"><option value="auto">自动（GPU 优先）</option><option value="cuda">仅 NVIDIA GPU</option><option value="cpu">仅 CPU</option></select></label>
+        <label>识别质量<select id="recognition_quality"><option value="fast">快速</option><option value="balanced">平衡</option><option value="accurate">准确（最终句 Beam 5）</option></select></label>
+        <label>主要语言<select id="language_hint"><option value="auto">自动检测</option><option value="zh">中文</option><option value="en">英语</option><option value="ja">日语</option></select></label>
+        <label>中文输出<select id="chinese_script"><option value="simplified">自动转为简体</option><option value="original">保留模型原文</option></select></label>
+        <label>音频增益（dB）<input id="audio_gain_db" type="number" min="0" max="30" step="0.5"></label>
+        <label>停顿断句（毫秒）<input id="silence_ms" type="number" min="250" max="5000" step="50"></label>
+        <label>临时更新（毫秒）<input id="partial_interval_ms" type="number" min="300" max="3000" step="50"></label>
+        <label class="wide">自定义术语 / 提示词<input id="initial_prompt" type="text" placeholder="例如：OpenAI、OBS Studio、产品名、人名"></label>
+      </div>
+      <p class="hint">中文直播可将主要语言固定为中文。声音偏小时建议先尝试 +6 到 +12 dB，过高会放大底噪并产生失真。启动字幕后请先停止，再修改识别设置。</p>
+    </section>
+
+    <section class="card">
+      <h2>日志存储</h2>
+      <div class="log-settings">
+        <label class="checkbox-label"><input id="logging_enabled" type="checkbox">保存字幕日志</label>
+        <label class="log-path-label">日志目录
+          <span class="path-row"><input id="log_directory" type="text" placeholder="留空使用默认目录"><button id="select_log_directory" type="button">选择目录</button></span>
+        </label>
+      </div>
+      <p class="hint">关闭后不会创建 TXT 或 JSONL 文件。留空时默认保存到 %LOCALAPPDATA%\SubtitleOverlay\logs。</p>
+    </section>
+
+    <section class="card">
+      <h2>字幕样式</h2>
+      <div class="grid">
+        <label>宽度<input id="width" type="number" min="320" max="7680"></label>
+        <label>高度<input id="height" type="number" min="80" max="4320"></label>
+        <label>字体<input id="font_family" type="text"></label>
+        <label>字号<input id="font_size" type="number" min="12" max="160"></label>
+        <label>文字颜色<input id="text_color" type="color"></label>
+        <label>描边颜色<input id="outline_color" type="color"></label>
+        <label>描边宽度<input id="outline_width" type="number" min="0" max="12"></label>
+        <label>背景颜色<input id="background_color" type="color"></label>
+        <label>背景透明度<input id="background_opacity" type="range" min="0" max="1" step="0.05"><output id="opacity_value"></output></label>
+        <label>对齐<select id="text_align"><option value="left">左对齐</option><option value="center">居中</option><option value="right">右对齐</option></select></label>
+        <label>行距<input id="line_height" type="number" min="1" max="2.5" step="0.1"></label>
+        <label>最大行数<input id="max_lines" type="number" min="1" max="20"></label>
+        <label class="checkbox-label"><input id="bubble_enabled" type="checkbox">启用对话气泡</label>
+        <label>气泡尾巴位置<select id="bubble_corner"><option value="top-left">左上角</option><option value="top-right">右上角</option><option value="bottom-left">左下角</option><option value="bottom-right">右下角</option></select></label>
+        <label>尾巴大小<input id="bubble_tail_size" type="number" min="8" max="80"></label>
+        <label>气泡圆角<input id="bubble_radius" type="number" min="0" max="80"></label>
+        <label>气泡边框颜色<input id="bubble_border_color" type="color"></label>
+        <label>气泡边框宽度<input id="bubble_border_width" type="number" min="0" max="12"></label>
+        <label>水平内边距<input id="bubble_padding_x" type="number" min="0" max="120"></label>
+        <label>垂直内边距<input id="bubble_padding_y" type="number" min="0" max="80"></label>
+      </div>
+      <p class="hint">气泡颜色和透明度使用上方的背景颜色与背景透明度；透明度为 0 时气泡不可见。</p>
+      <div class="buttons"><button id="save" class="primary">保存设置</button><button id="open_overlay">打开字幕页</button><code>http://127.0.0.1:8765/overlay</code></div>
+    </section>
+
+    <section class="card preview-card">
+      <h2>OBS 预览</h2>
+      <iframe src="/overlay" title="字幕预览"></iframe>
+    </section>
+    <div id="notice" role="status"></div>
+  </main>
+  <script src="/static/settings.js"></script>
+</body>
+</html>

@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "subtitle-overlay"
+version = "0.1.0"
+description = "Local multilingual live captions for OBS"
+requires-python = ">=3.10"
+dependencies = [
+  "fastapi>=0.115,<1",
+  "uvicorn[standard]>=0.30,<1",
+  "pydantic>=2.8,<3",
+  "soundcard>=0.4.3,<1",
+  "numpy>=1.26,<3",
+  "faster-whisper>=1.1,<2",
+  "pystray>=0.19,<1",
+  "Pillow>=10,<12",
+  "opencc-python-reimplemented>=0.1.7,<1",
+]
+
+[project.scripts]
+subtitle-overlay = "subtitle_overlay.main:main"
+
+[tool.setuptools.packages.find]
+include = ["subtitle_overlay*"]
+
+[tool.setuptools.package-data]
+subtitle_overlay = ["static/*", "templates/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

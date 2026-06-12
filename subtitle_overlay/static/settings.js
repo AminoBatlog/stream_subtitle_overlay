@@ -1,0 +1,168 @@
+const ids = ["device_kind", "device_id", "model_size", "compute_preference", "recognition_quality", "language_hint", "chinese_script", "initial_prompt", "audio_gain_db", "silence_ms", "partial_interval_ms"];
+const styleIds = ["width", "height", "font_family", "font_size", "text_color", "outline_color", "outline_width", "background_color", "background_opacity", "text_align", "line_height", "max_lines", "bubble_corner", "bubble_tail_size", "bubble_radius", "bubble_border_color", "bubble_border_width", "bubble_padding_x", "bubble_padding_y"];
+let settings;
+let devices = [];
+let running = false;
+
+const el = id => document.getElementById(id);
+const numberIds = new Set(["audio_gain_db", "silence_ms", "partial_interval_ms", "width", "height", "font_size", "outline_width", "background_opacity", "line_height", "max_lines", "bubble_tail_size", "bubble_radius", "bubble_border_width", "bubble_padding_x", "bubble_padding_y"]);
+const bubbleControlIds = ["bubble_corner", "bubble_tail_size", "bubble_radius", "bubble_border_color", "bubble_border_width", "bubble_padding_x", "bubble_padding_y"];
+const fieldNames = {
+  model_size: "模型",
+  recognition_quality: "识别质量",
+  language_hint: "主要语言",
+  chinese_script: "中文输出",
+  initial_prompt: "自定义术语 / 提示词",
+  audio_gain_db: "音频增益",
+  log_directory: "日志目录",
+  silence_ms: "停顿断句",
+  partial_interval_ms: "临时更新",
+  width: "字幕宽度",
+  height: "字幕高度",
+  font_size: "字号",
+  outline_width: "描边宽度",
+  background_opacity: "背景透明度",
+  line_height: "行距",
+  max_lines: "最大行数",
+  bubble_tail_size: "尾巴大小",
+  bubble_radius: "气泡圆角",
+  bubble_border_width: "气泡边框宽度",
+  bubble_padding_x: "水平内边距",
+  bubble_padding_y: "垂直内边距",
+};
+
+function formatErrorDetail(detail, fallback) {
+  if (typeof detail === "string" && detail.trim()) return detail;
+  if (Array.isArray(detail)) {
+    const messages = detail.map(item => {
+      if (!item || typeof item !== "object") return String(item);
+      const path = Array.isArray(item.loc) ? item.loc.filter(part => part !== "body") : [];
+      const field = path.length ? fieldNames[path.at(-1)] || path.join(".") : "设置";
+      return `${field}：${item.msg || "输入值无效"}`;
+    });
+    return messages.filter(Boolean).join("；") || fallback;
+  }
+  if (detail && typeof detail === "object") {
+    return detail.message || detail.msg || fallback;
+  }
+  return fallback;
+}
+
+async function request(url, options = {}) {
+  const response = await fetch(url, options);
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    const fallback = `请求失败 (${response.status})`;
+    throw new Error(formatErrorDetail(payload.detail, fallback));
+  }
+  return response.json();
+}
+
+function notify(message) {
+  el("notice").textContent = typeof message === "string" ? message : "操作失败，请检查设置";
+  el("notice").classList.add("show");
+  setTimeout(() => el("notice").classList.remove("show"), 2400);
+}
+
+function fillForm() {
+  ids.forEach(id => {
+    if (id !== "device_id") el(id).value = settings[id];
+  });
+  styleIds.forEach(id => el(id).value = settings.style[id]);
+  el("bubble_enabled").checked = settings.style.bubble_enabled;
+  updateBubbleControls();
+  el("opacity_value").textContent = settings.style.background_opacity;
+  el("logging_enabled").checked = settings.logging_enabled;
+  el("log_directory").value = settings.log_directory || "";
+  updateLogControls();
+  renderDevices();
+}
+
+function renderDevices() {
+  const kind = el("device_kind").value;
+  const list = devices.filter(device => device.kind === kind);
+  el("device_id").replaceChildren();
+  list.forEach(device => {
+    const option = document.createElement("option");
+    option.value = device.id;
+    option.textContent = `${device.name}${device.is_default ? "（默认）" : ""}`;
+    el("device_id").appendChild(option);
+  });
+  const selectedExists = list.some(device => device.id === settings.device_id);
+  el("device_id").value = selectedExists ? settings.device_id : (list.find(x => x.is_default)?.id || list[0]?.id || "");
+}
+
+function collect() {
+  const result = {...settings};
+  ids.forEach(id => {
+    if (numberIds.has(id)) result[id] = Number(el(id).value);
+    else if (id === "device_id") result[id] = el(id).value || null;
+    else result[id] = el(id).value;
+  });
+  result.style = {...settings.style};
+  result.logging_enabled = el("logging_enabled").checked;
+  result.log_directory = el("log_directory").value.trim();
+  styleIds.forEach(id => result.style[id] = numberIds.has(id) ? Number(el(id).value) : el(id).value);
+  result.style.bubble_enabled = el("bubble_enabled").checked;
+  return result;
+}
+
+function updateLogControls() {
+  const enabled = el("logging_enabled").checked;
+  el("log_directory").disabled = !enabled;
+  el("select_log_directory").disabled = !enabled;
+}
+
+function updateBubbleControls() {
+  const enabled = el("bubble_enabled").checked;
+  bubbleControlIds.forEach(id => { el(id).disabled = !enabled; });
+}
+
+async function selectLogDirectory() {
+  const currentPath = el("log_directory").value.trim();
+  const query = currentPath ? `?initial_directory=${encodeURIComponent(currentPath)}` : "";
+  const result = await request(`/api/dialog/select-log-directory${query}`, {method: "POST"});
+  if (result.path) el("log_directory").value = result.path;
+}
+
+function showState(state) {
+  running = state.running;
+  el("status").textContent = state.status;
+  el("toggle").textContent = state.running ? "停止字幕" : "启动字幕";
+  el("toggle").disabled = Boolean(state.stopping);
+}
+
+async function save() {
+  settings = await request("/api/settings", {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(collect())});
+  notify("设置已保存");
+}
+
+async function toggle() {
+  el("toggle").disabled = true;
+  try {
+    if (!running) await save();
+    showState(await request(running ? "/api/session/stop" : "/api/session/start", {method: "POST"}));
+  } catch (error) {
+    notify(error.message);
+    showState(await request("/api/session"));
+  }
+}
+
+async function init() {
+  try {
+    [settings, devices] = await Promise.all([request("/api/settings"), request("/api/devices")]);
+    fillForm();
+    showState(await request("/api/session"));
+  } catch (error) { notify(error.message); }
+}
+
+el("device_kind").addEventListener("change", renderDevices);
+el("logging_enabled").addEventListener("change", updateLogControls);
+el("bubble_enabled").addEventListener("change", updateBubbleControls);
+el("select_log_directory").addEventListener("click", () => selectLogDirectory().catch(error => notify(error.message)));
+el("background_opacity").addEventListener("input", event => el("opacity_value").textContent = event.target.value);
+el("save").addEventListener("click", () => save().catch(error => notify(error.message)));
+el("toggle").addEventListener("click", toggle);
+el("open_overlay").addEventListener("click", () => window.open("/overlay", "_blank"));
+setInterval(() => request("/api/session").then(showState).catch(() => {}), 1500);
+init();

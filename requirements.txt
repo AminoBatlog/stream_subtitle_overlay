@@ -1,0 +1,9 @@
+fastapi>=0.115,<1
+uvicorn[standard]>=0.30,<1
+pydantic>=2.8,<3
+soundcard>=0.4.3,<1
+numpy>=1.26,<3
+faster-whisper>=1.1,<2
+pystray>=0.19,<1
+Pillow>=10,<12
+opencc-python-reimplemented>=0.1.7,<1
