@@ -1,3 +1,4 @@
+本项目由gpt-5.5 vibe coding生成
 # OBS 实时字幕
 
 Windows 本地实时字幕工具。它可捕获麦克风或系统输出音频，使用 `faster-whisper` 离线识别，并通过透明网页向 OBS Browser Source 输出字幕。
