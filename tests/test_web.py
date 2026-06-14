@@ -35,9 +35,11 @@ def test_settings_and_session_api(tmp_path, monkeypatch):
 
         payload = client.get("/api/settings").json()
         payload["style"]["max_lines"] = 7
+        payload["sensitive_words"] = ["测试", "test"]
         response = client.put("/api/settings", json=payload)
         assert response.status_code == 200
         assert response.json()["style"]["max_lines"] == 7
+        assert response.json()["sensitive_words"] == ["测试", "test"]
 
         with client.websocket_connect("/ws/overlay") as socket:
             event = socket.receive_json()

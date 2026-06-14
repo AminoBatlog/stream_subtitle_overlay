@@ -77,6 +77,9 @@ function fillForm() {
   el("logging_enabled").checked = settings.logging_enabled;
   el("log_directory").value = settings.log_directory || "";
   updateLogControls();
+  el("sensitive_filter_enabled").checked = settings.sensitive_filter_enabled;
+  el("sensitive_words").value = (settings.sensitive_words || []).join("\n");
+  updateSensitiveWordCount();
   renderDevices();
 }
 
@@ -104,9 +107,43 @@ function collect() {
   result.style = {...settings.style};
   result.logging_enabled = el("logging_enabled").checked;
   result.log_directory = el("log_directory").value.trim();
+  result.sensitive_filter_enabled = el("sensitive_filter_enabled").checked;
+  result.sensitive_words = normalizeSensitiveWords(el("sensitive_words").value.split(/\r?\n/));
   styleIds.forEach(id => result.style[id] = numberIds.has(id) ? Number(el(id).value) : el(id).value);
   result.style.bubble_enabled = el("bubble_enabled").checked;
   return result;
+}
+
+function normalizeSensitiveWords(words) {
+  const seen = new Set();
+  const normalized = [];
+  words.forEach(word => {
+    const value = word.trim();
+    const key = value.toLocaleLowerCase();
+    if (!value || seen.has(key)) return;
+    seen.add(key);
+    normalized.push(value);
+  });
+  return normalized;
+}
+
+function updateSensitiveWordCount() {
+  const words = normalizeSensitiveWords(el("sensitive_words").value.split(/\r?\n/));
+  el("sensitive_word_count").textContent = `${words.length} 个有效词条`;
+}
+
+async function importSensitiveWords() {
+  const file = el("sensitive_words_file").files[0];
+  if (!file) {
+    notify("请先选择 TXT 文件");
+    return;
+  }
+  const text = await file.text();
+  const current = el("sensitive_words").value.split(/\r?\n/);
+  const imported = text.split(/\r?\n/);
+  el("sensitive_words").value = normalizeSensitiveWords([...current, ...imported]).join("\n");
+  updateSensitiveWordCount();
+  notify("敏感词已导入，保存设置后生效");
 }
 
 function updateLogControls() {
@@ -162,6 +199,8 @@ el("device_kind").addEventListener("change", renderDevices);
 el("logging_enabled").addEventListener("change", updateLogControls);
 el("bubble_enabled").addEventListener("change", updateBubbleControls);
 el("select_log_directory").addEventListener("click", () => selectLogDirectory().catch(error => notify(error.message)));
+el("sensitive_words").addEventListener("input", updateSensitiveWordCount);
+el("import_sensitive_words").addEventListener("click", () => importSensitiveWords().catch(error => notify(error.message)));
 el("background_opacity").addEventListener("input", event => el("opacity_value").textContent = event.target.value);
 el("save").addEventListener("click", () => save().catch(error => notify(error.message)));
 el("toggle").addEventListener("click", toggle);

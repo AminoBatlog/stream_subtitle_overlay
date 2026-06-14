@@ -8,6 +8,7 @@ from .audio import AudioCapture, resolve_recorder
 from .config import SettingsStore
 from .events import EventBus
 from .logging_session import SessionLogger
+from .text_filter import mask_sensitive_text
 from .transcriber import TranscriptionJob, TranscriptionResult, WhisperTranscriber
 
 
@@ -23,6 +24,8 @@ class SessionController:
         self._stopping = False
         self._status = "已停止"
         self._finalized_ids: set[int] = set()
+        self._sensitive_filter_enabled = True
+        self._sensitive_words: list[str] = []
 
     def state(self) -> dict[str, Any]:
         with self._lock:
@@ -45,6 +48,8 @@ class SessionController:
             if self._running or self._stopping:
                 return self.state()
             config = self.settings.get()
+            self._sensitive_filter_enabled = config.sensitive_filter_enabled
+            self._sensitive_words = list(config.sensitive_words)
             _, device_name = resolve_recorder(config.device_id, config.device_kind)
             log_root = Path(config.log_directory).expanduser() if config.log_directory.strip() else None
             self._logger = (
@@ -116,6 +121,7 @@ class SessionController:
         self._logger = None
         self._capture = None
         self._transcriber = None
+        self._sensitive_words = []
 
     def _submit_partial(self, utterance_id, audio, audio_seconds) -> None:
         transcriber = self._transcriber
@@ -132,6 +138,9 @@ class SessionController:
             )
 
     def _on_result(self, result: TranscriptionResult) -> None:
+        filtered_text = mask_sensitive_text(
+            result.text, self._sensitive_words, self._sensitive_filter_enabled
+        ).text
         with self._lock:
             if not self._running or result.utterance_id in self._finalized_ids:
                 return
@@ -141,13 +150,13 @@ class SessionController:
                     self._logger.write(
                         result.text, result.language, result.audio_seconds
                     )
-        if result.text or result.kind == "final":
+        if filtered_text or result.kind == "final":
             self._publish(
                 {
                     "type": "caption",
                     "kind": result.kind,
                     "utterance_id": result.utterance_id,
-                    "text": result.text,
+                    "text": filtered_text,
                     "language": result.language,
                 }
             )

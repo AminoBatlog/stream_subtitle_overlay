@@ -27,6 +27,8 @@ def test_recognition_defaults_favor_accuracy_and_simplified_chinese():
     assert settings.audio_gain_db == 0
     assert settings.style.caption_hold_seconds == 5
     assert settings.style.caption_fade_ms == 800
+    assert settings.sensitive_filter_enabled is True
+    assert settings.sensitive_words == []
 
 
 def test_logging_settings_are_persisted(tmp_path):

@@ -43,6 +43,22 @@
     </section>
 
     <section class="card">
+      <h2>敏感词过滤</h2>
+      <div class="log-settings">
+        <label class="checkbox-label"><input id="sensitive_filter_enabled" type="checkbox">启用敏感词过滤</label>
+        <label>敏感词词库
+          <textarea id="sensitive_words" rows="8" placeholder="每行一个词，例如：&#10;示例词&#10;example"></textarea>
+        </label>
+        <div class="buttons">
+          <input id="sensitive_words_file" type="file" accept=".txt,text/plain">
+          <button id="import_sensitive_words" type="button">导入 TXT</button>
+          <span id="sensitive_word_count">0 个有效词条</span>
+        </div>
+      </div>
+      <p class="hint">命中词会在 OBS 字幕中替换为等长星号；临时和最终字幕都会过滤。TXT/JSONL 日志仍保留原始识别文本，请谨慎保存日志。</p>
+    </section>
+
+    <section class="card">
       <h2>字幕样式</h2>
       <div class="grid">
         <label>宽度<input id="width" type="number" min="320" max="7680"></label>

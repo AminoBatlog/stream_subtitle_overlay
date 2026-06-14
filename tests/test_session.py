@@ -1,6 +1,7 @@
 from subtitle_overlay.config import AppSettings, SettingsStore
 from subtitle_overlay.events import EventBus
 from subtitle_overlay.session import SessionController
+from subtitle_overlay.transcriber import TranscriptionResult
 
 
 class FakeCapture:
@@ -40,3 +41,37 @@ def test_disabled_logging_does_not_create_log_directory(tmp_path, monkeypatch):
     controller.stop()
 
     assert not log_root.exists()
+
+
+def test_caption_events_are_filtered_but_logs_keep_original(tmp_path, monkeypatch):
+    settings = SettingsStore(tmp_path / "settings.json")
+    settings.update(
+        AppSettings(
+            sensitive_filter_enabled=True,
+            sensitive_words=["敏感词", "bad"],
+            log_directory=str(tmp_path / "logs"),
+        )
+    )
+    monkeypatch.setattr("subtitle_overlay.session.resolve_recorder", lambda *args: (object(), "Test Device"))
+    monkeypatch.setattr("subtitle_overlay.session.AudioCapture", FakeCapture)
+    monkeypatch.setattr("subtitle_overlay.session.WhisperTranscriber", FakeTranscriber)
+    controller = SessionController(settings, EventBus())
+    events = []
+    monkeypatch.setattr(controller, "_publish", events.append)
+
+    controller.start()
+    controller._on_result(
+        TranscriptionResult(
+            kind="final",
+            utterance_id=1,
+            text="这是敏感词 and BAD",
+            language="zh",
+            audio_seconds=1.0,
+        )
+    )
+    controller.stop()
+
+    caption = [event for event in events if event.get("type") == "caption"][0]
+    assert caption["text"] == "这是*** and ***"
+    log_text = "\n".join(path.read_text(encoding="utf-8") for path in (tmp_path / "logs").rglob("*.txt"))
+    assert "这是敏感词 and BAD" in log_text

@@ -44,6 +44,8 @@ class AppSettings(BaseModel):
     language_hint: Literal["auto", "zh", "en", "ja"] = "auto"
     chinese_script: Literal["simplified", "original"] = "simplified"
     initial_prompt: str = Field("", max_length=1000)
+    sensitive_filter_enabled: bool = True
+    sensitive_words: list[str] = Field(default_factory=list)
     logging_enabled: bool = True
     log_directory: str = Field("", max_length=1000)
     audio_gain_db: float = Field(0.0, ge=0.0, le=30.0)
