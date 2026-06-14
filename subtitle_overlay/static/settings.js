@@ -1,11 +1,11 @@
 const ids = ["device_kind", "device_id", "model_size", "compute_preference", "recognition_quality", "language_hint", "chinese_script", "initial_prompt", "audio_gain_db", "silence_ms", "partial_interval_ms"];
-const styleIds = ["width", "height", "font_family", "font_size", "text_color", "outline_color", "outline_width", "background_color", "background_opacity", "text_align", "line_height", "max_lines", "bubble_corner", "bubble_tail_size", "bubble_radius", "bubble_border_color", "bubble_border_width", "bubble_padding_x", "bubble_padding_y"];
+const styleIds = ["width", "height", "font_family", "font_size", "text_color", "outline_color", "outline_width", "background_color", "background_opacity", "text_align", "line_height", "max_lines", "caption_hold_seconds", "caption_fade_ms", "bubble_corner", "bubble_tail_size", "bubble_radius", "bubble_border_color", "bubble_border_width", "bubble_padding_x", "bubble_padding_y"];
 let settings;
 let devices = [];
 let running = false;
 
 const el = id => document.getElementById(id);
-const numberIds = new Set(["audio_gain_db", "silence_ms", "partial_interval_ms", "width", "height", "font_size", "outline_width", "background_opacity", "line_height", "max_lines", "bubble_tail_size", "bubble_radius", "bubble_border_width", "bubble_padding_x", "bubble_padding_y"]);
+const numberIds = new Set(["audio_gain_db", "silence_ms", "partial_interval_ms", "width", "height", "font_size", "outline_width", "background_opacity", "line_height", "max_lines", "caption_hold_seconds", "caption_fade_ms", "bubble_tail_size", "bubble_radius", "bubble_border_width", "bubble_padding_x", "bubble_padding_y"]);
 const bubbleControlIds = ["bubble_corner", "bubble_tail_size", "bubble_radius", "bubble_border_color", "bubble_border_width", "bubble_padding_x", "bubble_padding_y"];
 const fieldNames = {
   model_size: "模型",
@@ -24,6 +24,8 @@ const fieldNames = {
   background_opacity: "背景透明度",
   line_height: "行距",
   max_lines: "最大行数",
+  caption_hold_seconds: "定稿后停留时间",
+  caption_fade_ms: "消失动画时间",
   bubble_tail_size: "尾巴大小",
   bubble_radius: "气泡圆角",
   bubble_border_width: "气泡边框宽度",

@@ -25,6 +25,8 @@ def test_recognition_defaults_favor_accuracy_and_simplified_chinese():
     assert settings.language_hint == "auto"
     assert settings.chinese_script == "simplified"
     assert settings.audio_gain_db == 0
+    assert settings.style.caption_hold_seconds == 5
+    assert settings.style.caption_fade_ms == 800
 
 
 def test_logging_settings_are_persisted(tmp_path):
@@ -47,6 +49,8 @@ def test_bubble_style_is_persisted(tmp_path):
     value.style.bubble_tail_size = 32
     value.style.bubble_border_color = "#ff00aa"
     value.style.bubble_border_width = 4
+    value.style.caption_hold_seconds = 3.5
+    value.style.caption_fade_ms = 1200
     store.update(value)
 
     loaded = SettingsStore(path).get()
@@ -55,3 +59,5 @@ def test_bubble_style_is_persisted(tmp_path):
     assert loaded.style.bubble_tail_size == 32
     assert loaded.style.bubble_border_color == "#ff00aa"
     assert loaded.style.bubble_border_width == 4
+    assert loaded.style.caption_hold_seconds == 3.5
+    assert loaded.style.caption_fade_ms == 1200

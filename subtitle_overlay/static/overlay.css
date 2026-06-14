@@ -9,6 +9,7 @@
   --background: rgba(0, 0, 0, 0);
   --text-align: center;
   --line-height: 1.3;
+  --caption-fade-duration: 800ms;
   --bubble-tail-size: 24px;
   --bubble-tail-inset: 13px;
   --bubble-radius: 18px;
@@ -124,6 +125,7 @@ body {
   transform: translateY(-8px) scale(.985);
   filter: blur(2px);
   pointer-events: none;
+  transition-duration: var(--caption-fade-duration);
 }
 
 @media (prefers-reduced-motion: reduce) {

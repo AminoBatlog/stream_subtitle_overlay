@@ -2,9 +2,10 @@
   const shell = document.getElementById("captions");
   const root = document.getElementById("caption-lines");
   let maxLines = 4;
+  let holdDurationMs = 5000;
+  let fadeDurationMs = 800;
   let currentId = null;
   let finalizedThrough = 0;
-  const exitDuration = 280;
 
   function applySettings(settings) {
     const s = settings.style;
@@ -19,6 +20,7 @@
     css.setProperty("--background", hexRgba(s.background_color, s.background_opacity));
     css.setProperty("--text-align", s.text_align);
     css.setProperty("--line-height", s.line_height);
+    css.setProperty("--caption-fade-duration", `${s.caption_fade_ms}ms`);
     css.setProperty("--bubble-tail-size", `${s.bubble_tail_size}px`);
     css.setProperty("--bubble-tail-inset", `${Math.round(s.bubble_tail_size * 0.55)}px`);
     css.setProperty("--bubble-radius", `${s.bubble_radius}px`);
@@ -28,6 +30,13 @@
     css.setProperty("--bubble-padding-y", `${s.bubble_padding_y}px`);
     shell.className = s.bubble_enabled ? `bubble-enabled bubble-${s.bubble_corner}` : "";
     maxLines = s.max_lines;
+    holdDurationMs = s.caption_hold_seconds * 1000;
+    fadeDurationMs = s.caption_fade_ms;
+    [...root.children].forEach(line => {
+      if (!line.classList.contains("partial") && !line.classList.contains("leaving")) {
+        scheduleLineExpiry(line);
+      }
+    });
     trimLines();
   }
 
@@ -45,9 +54,21 @@
 
   function removeLine(line) {
     if (!line || line.classList.contains("leaving")) return;
+    clearTimeout(line._expiryTimer);
+    line._expiryTimer = null;
     line.classList.remove("entering", "partial");
     line.classList.add("leaving");
-    setTimeout(() => line.remove(), exitDuration);
+    setTimeout(() => line.remove(), fadeDurationMs);
+  }
+
+  function scheduleLineExpiry(line) {
+    clearTimeout(line._expiryTimer);
+    line._expiryTimer = null;
+    if (holdDurationMs <= 0 || line.classList.contains("leaving")) return;
+    const finalizedAt = Number(line.dataset.finalizedAt || Date.now());
+    line.dataset.finalizedAt = finalizedAt;
+    const remaining = Math.max(0, finalizedAt + holdDurationMs - Date.now());
+    line._expiryTimer = setTimeout(() => removeLine(line), remaining);
   }
 
   function trimLines() {
@@ -78,7 +99,7 @@
 
   function caption(event) {
     if (event.kind === "partial" && event.utterance_id <= finalizedThrough) return;
-    let line = root.querySelector(`[data-id="${event.utterance_id}"]`);
+    let line = root.querySelector(`[data-id="${event.utterance_id}"]:not(.leaving)`);
     if (event.kind === "final" && !event.text) {
       removeLine(line);
       finalizedThrough = Math.max(finalizedThrough, event.utterance_id);
@@ -96,6 +117,8 @@
     currentId = event.utterance_id;
     if (event.kind === "final") {
       line.classList.remove("partial");
+      line.dataset.finalizedAt = Date.now();
+      scheduleLineExpiry(line);
       finalizedThrough = Math.max(finalizedThrough, event.utterance_id);
       currentId = null;
     }

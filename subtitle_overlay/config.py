@@ -23,6 +23,8 @@ class CaptionStyle(BaseModel):
     text_align: Literal["left", "center", "right"] = "center"
     line_height: float = Field(1.3, ge=1.0, le=2.5)
     max_lines: int = Field(4, ge=1, le=20)
+    caption_hold_seconds: float = Field(5.0, ge=0.0, le=120.0)
+    caption_fade_ms: int = Field(800, ge=0, le=10000)
     bubble_enabled: bool = False
     bubble_corner: Literal["top-left", "top-right", "bottom-left", "bottom-right"] = "bottom-left"
     bubble_tail_size: int = Field(24, ge=8, le=80)
