@@ -43,6 +43,12 @@ class SessionController:
             self._status = status
         self._publish({"type": "status", **self.state()})
 
+    def refresh_sensitive_filter(self) -> None:
+        config = self.settings.get()
+        with self._lock:
+            self._sensitive_filter_enabled = config.sensitive_filter_enabled
+            self._sensitive_words = list(config.sensitive_words)
+
     def start(self) -> dict[str, Any]:
         with self._lock:
             if self._running or self._stopping:
@@ -138,18 +144,20 @@ class SessionController:
             )
 
     def _on_result(self, result: TranscriptionResult) -> None:
-        filtered_text = mask_sensitive_text(
-            result.text, self._sensitive_words, self._sensitive_filter_enabled
-        ).text
         with self._lock:
             if not self._running or result.utterance_id in self._finalized_ids:
                 return
+            sensitive_filter_enabled = self._sensitive_filter_enabled
+            sensitive_words = list(self._sensitive_words)
             if result.kind == "final":
                 self._finalized_ids.add(result.utterance_id)
                 if result.text and self._logger:
                     self._logger.write(
                         result.text, result.language, result.audio_seconds
                     )
+        filtered_text = mask_sensitive_text(
+            result.text, sensitive_words, sensitive_filter_enabled
+        ).text
         if filtered_text or result.kind == "final":
             self._publish(
                 {

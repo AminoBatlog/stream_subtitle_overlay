@@ -76,6 +76,8 @@ def create_app(
     @app.put("/api/settings")
     async def put_settings(value: AppSettings):
         saved = settings.update(value)
+        if hasattr(session, "refresh_sensitive_filter"):
+            session.refresh_sensitive_filter()
         await events.publish({"type": "settings", "settings": saved.model_dump(mode="json")})
         return saved
 

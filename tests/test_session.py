@@ -75,3 +75,37 @@ def test_caption_events_are_filtered_but_logs_keep_original(tmp_path, monkeypatc
     assert caption["text"] == "这是*** and ***"
     log_text = "\n".join(path.read_text(encoding="utf-8") for path in (tmp_path / "logs").rglob("*.txt"))
     assert "这是敏感词 and BAD" in log_text
+
+
+def test_sensitive_filter_refreshes_without_restarting_session(tmp_path, monkeypatch):
+    settings = SettingsStore(tmp_path / "settings.json")
+    settings.update(
+        AppSettings(
+            sensitive_filter_enabled=True,
+            sensitive_words=["旧词"],
+            logging_enabled=False,
+        )
+    )
+    monkeypatch.setattr("subtitle_overlay.session.resolve_recorder", lambda *args: (object(), "Test Device"))
+    monkeypatch.setattr("subtitle_overlay.session.AudioCapture", FakeCapture)
+    monkeypatch.setattr("subtitle_overlay.session.WhisperTranscriber", FakeTranscriber)
+    controller = SessionController(settings, EventBus())
+    events = []
+    monkeypatch.setattr(controller, "_publish", events.append)
+
+    controller.start()
+    settings.update(AppSettings(sensitive_filter_enabled=True, sensitive_words=["新词"]))
+    controller.refresh_sensitive_filter()
+    controller._on_result(
+        TranscriptionResult(
+            kind="partial",
+            utterance_id=1,
+            text="旧词 新词",
+            language="zh",
+            audio_seconds=1.0,
+        )
+    )
+    controller.stop()
+
+    caption = [event for event in events if event.get("type") == "caption"][0]
+    assert caption["text"] == "旧词 **"
