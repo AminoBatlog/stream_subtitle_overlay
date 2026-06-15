@@ -1,3 +1,4 @@
+本项目由gpt-5.5 vibe coding生成
 # OBS 实时字幕
 
 Windows 实时字幕工具。程序可以捕获麦克风输入或 Windows 系统输出音频，使用本地 Whisper、本地 FunASR 或阿里云智能语音交互 NLS 生成字幕，再通过透明网页输出到 OBS 浏览器源。
