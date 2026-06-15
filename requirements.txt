@@ -7,3 +7,4 @@ faster-whisper>=1.1,<2
 pystray>=0.19,<1
 Pillow>=10,<12
 opencc-python-reimplemented>=0.1.7,<1
+websocket-client>=1.8,<2

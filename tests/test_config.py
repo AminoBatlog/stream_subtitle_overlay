@@ -21,6 +21,9 @@ def test_invalid_settings_fall_back_to_defaults(tmp_path):
 
 def test_recognition_defaults_favor_accuracy_and_simplified_chinese():
     settings = AppSettings()
+    assert settings.recognition_engine == "whisper"
+    assert settings.aliyun_nls_appkey == ""
+    assert settings.aliyun_nls_token == ""
     assert settings.recognition_quality == "accurate"
     assert settings.language_hint == "auto"
     assert settings.chinese_script == "simplified"

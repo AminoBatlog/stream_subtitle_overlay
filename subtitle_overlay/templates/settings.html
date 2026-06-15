@@ -18,6 +18,9 @@
       <div class="grid">
         <label>音频类型<select id="device_kind"><option value="microphone">麦克风输入</option><option value="loopback">系统输出</option></select></label>
         <label>音频设备<select id="device_id"><option>正在读取...</option></select></label>
+        <label>识别引擎<select id="recognition_engine"><option value="whisper">Whisper（本地多语言）</option><option value="funasr">FunASR Paraformer（本地中文）</option><option value="aliyun">阿里云智能语音交互 NLS（在线）</option></select></label>
+        <label>阿里云 NLS Appkey<input id="aliyun_nls_appkey" type="password" autocomplete="off" placeholder="智能语音交互项目 Appkey"></label>
+        <label class="wide">阿里云 NLS Token<input id="aliyun_nls_token" type="password" autocomplete="off" placeholder="控制台获取的临时 Token，过期后需要更新"></label>
         <label>模型<select id="model_size"><option value="base">base（极速）</option><option value="small">small（轻量）</option><option value="medium">medium（较准确）</option><option value="turbo">turbo（速度与准确率平衡）</option><option value="large-v3">large-v3（最高准确率，推荐 3080）</option></select></label>
         <label>运算设备<select id="compute_preference"><option value="auto">自动（GPU 优先）</option><option value="cuda">仅 NVIDIA GPU</option><option value="cpu">仅 CPU</option></select></label>
         <label>识别质量<select id="recognition_quality"><option value="fast">快速</option><option value="balanced">平衡</option><option value="accurate">准确（最终句 Beam 5）</option></select></label>
@@ -28,7 +31,7 @@
         <label>临时更新（毫秒）<input id="partial_interval_ms" type="number" min="300" max="3000" step="50"></label>
         <label class="wide">自定义术语 / 提示词<input id="initial_prompt" type="text" placeholder="例如：OpenAI、OBS Studio、产品名、人名"></label>
       </div>
-      <p class="hint">中文直播可将主要语言固定为中文。声音偏小时建议先尝试 +6 到 +12 dB，过高会放大底噪并产生失真。启动字幕后请先停止，再修改识别设置。</p>
+      <p id="engine_hint" class="hint">中文直播可将主要语言固定为中文。声音偏小时建议先尝试 +6 到 +12 dB，过高会放大底噪并产生失真。启动字幕后请先停止，再修改识别设置。</p>
     </section>
 
     <section class="card">

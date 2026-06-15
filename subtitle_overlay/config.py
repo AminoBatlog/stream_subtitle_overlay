@@ -38,6 +38,9 @@ class CaptionStyle(BaseModel):
 class AppSettings(BaseModel):
     device_id: str | None = None
     device_kind: Literal["microphone", "loopback"] = "microphone"
+    recognition_engine: Literal["whisper", "funasr", "aliyun"] = "whisper"
+    aliyun_nls_appkey: str = Field("", max_length=256)
+    aliyun_nls_token: str = Field("", max_length=2048)
     model_size: str = "small"
     compute_preference: Literal["auto", "cuda", "cpu"] = "auto"
     recognition_quality: Literal["fast", "balanced", "accurate"] = "accurate"

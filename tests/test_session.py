@@ -1,3 +1,5 @@
+import pytest
+
 from subtitle_overlay.config import AppSettings, SettingsStore
 from subtitle_overlay.events import EventBus
 from subtitle_overlay.session import SessionController
@@ -109,3 +111,80 @@ def test_sensitive_filter_refreshes_without_restarting_session(tmp_path, monkeyp
 
     caption = [event for event in events if event.get("type") == "caption"][0]
     assert caption["text"] == "旧词 **"
+
+
+def test_funasr_engine_is_selected(tmp_path, monkeypatch):
+    settings = SettingsStore(tmp_path / "settings.json")
+    settings.update(AppSettings(recognition_engine="funasr", logging_enabled=False))
+    monkeypatch.setattr("subtitle_overlay.session.resolve_recorder", lambda *args: (object(), "Test Device"))
+    monkeypatch.setattr("subtitle_overlay.session.AudioCapture", FakeCapture)
+    monkeypatch.setattr("subtitle_overlay.funasr_transcriber.FunASRTranscriber", FakeTranscriber)
+    controller = SessionController(settings, EventBus())
+
+    controller.start()
+
+    assert isinstance(controller._transcriber, FakeTranscriber)
+    controller.stop()
+
+
+def test_aliyun_engine_uses_streaming_audio(tmp_path, monkeypatch):
+    settings = SettingsStore(tmp_path / "settings.json")
+    settings.update(
+        AppSettings(
+            recognition_engine="aliyun",
+            aliyun_nls_appkey="app-test",
+            aliyun_nls_token="token-test",
+            logging_enabled=False,
+        )
+    )
+    capture_args = {}
+
+    class InspectCapture(FakeCapture):
+        def __init__(self, *args, **kwargs):
+            capture_args["args"] = args
+
+    monkeypatch.setattr(
+        "subtitle_overlay.session.resolve_recorder",
+        lambda *args: (object(), "Test Device"),
+    )
+    monkeypatch.setattr("subtitle_overlay.session.AudioCapture", InspectCapture)
+    monkeypatch.setattr(
+        "subtitle_overlay.aliyun_transcriber.AliyunRealtimeTranscriber",
+        FakeTranscriber,
+    )
+    controller = SessionController(settings, EventBus())
+
+    controller.start()
+
+    assert isinstance(controller._transcriber, FakeTranscriber)
+    assert capture_args["args"][-1] is True
+    controller.stop()
+
+
+def test_session_cleanup_survives_transcriber_stop_error(tmp_path, monkeypatch):
+    settings = SettingsStore(tmp_path / "settings.json")
+    settings.update(AppSettings(logging_enabled=False))
+
+    class FailingStopTranscriber(FakeTranscriber):
+        def stop(self):
+            raise RuntimeError("already stopped")
+
+    monkeypatch.setattr(
+        "subtitle_overlay.session.resolve_recorder",
+        lambda *args: (object(), "Test Device"),
+    )
+    monkeypatch.setattr("subtitle_overlay.session.AudioCapture", FakeCapture)
+    monkeypatch.setattr(
+        "subtitle_overlay.session.WhisperTranscriber", FailingStopTranscriber
+    )
+    controller = SessionController(settings, EventBus())
+    controller.start()
+
+    with pytest.raises(RuntimeError, match="already stopped"):
+        controller.stop()
+
+    assert controller.state() == {
+        "running": False,
+        "stopping": False,
+        "status": "已停止",
+    }

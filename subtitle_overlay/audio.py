@@ -77,6 +77,8 @@ class AudioCapture:
         on_partial: Callable[[int, np.ndarray, float], None],
         on_final: Callable[[int, np.ndarray, float], None],
         on_error: Callable[[str], None],
+        on_chunk: Callable[[np.ndarray], None] | None = None,
+        stream_audio_only: bool = False,
     ) -> None:
         self.device_id = device_id
         self.device_kind = device_kind
@@ -87,6 +89,8 @@ class AudioCapture:
         self.on_partial = on_partial
         self.on_final = on_final
         self.on_error = on_error
+        self.on_chunk = on_chunk
+        self.stream_audio_only = stream_audio_only
         self.device_name = ""
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -141,6 +145,10 @@ class AudioCapture:
                 while not self._stop.is_set():
                     chunk = self._mono(recorder.record(numframes=frames))
                     chunk = self._apply_gain(chunk, self.gain_db)
+                    if self.on_chunk:
+                        self.on_chunk(chunk)
+                    if self.stream_audio_only:
+                        continue
                     captured_frames += len(chunk)
                     rms = float(np.sqrt(np.mean(np.square(chunk)))) if len(chunk) else 0.0
                     # A conservative fixed floor works well for normalized WASAPI samples.

@@ -7,5 +7,9 @@ if not exist ".venv\Scripts\python.exe" (
   ".venv\Scripts\python.exe" -m pip install --upgrade pip || exit /b 1
   ".venv\Scripts\python.exe" -m pip install -r requirements.txt || exit /b 1
 )
+".venv\Scripts\python.exe" -c "import websocket" >nul 2>&1
+if errorlevel 1 (
+  echo Installing updated dependencies...
+  ".venv\Scripts\python.exe" -m pip install -r requirements.txt || exit /b 1
+)
 ".venv\Scripts\python.exe" -m subtitle_overlay.main
-

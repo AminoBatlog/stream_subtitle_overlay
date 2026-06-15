@@ -1,4 +1,4 @@
-const ids = ["device_kind", "device_id", "model_size", "compute_preference", "recognition_quality", "language_hint", "chinese_script", "initial_prompt", "audio_gain_db", "silence_ms", "partial_interval_ms"];
+const ids = ["device_kind", "device_id", "recognition_engine", "aliyun_nls_appkey", "aliyun_nls_token", "model_size", "compute_preference", "recognition_quality", "language_hint", "chinese_script", "initial_prompt", "audio_gain_db", "silence_ms", "partial_interval_ms"];
 const styleIds = ["width", "height", "font_family", "font_size", "text_color", "outline_color", "outline_width", "background_color", "background_opacity", "text_align", "line_height", "max_lines", "caption_hold_seconds", "caption_fade_ms", "bubble_corner", "bubble_tail_size", "bubble_radius", "bubble_border_color", "bubble_border_width", "bubble_padding_x", "bubble_padding_y"];
 let settings;
 let devices = [];
@@ -9,6 +9,9 @@ const numberIds = new Set(["audio_gain_db", "silence_ms", "partial_interval_ms",
 const bubbleControlIds = ["bubble_corner", "bubble_tail_size", "bubble_radius", "bubble_border_color", "bubble_border_width", "bubble_padding_x", "bubble_padding_y"];
 const fieldNames = {
   model_size: "模型",
+  recognition_engine: "识别引擎",
+  aliyun_nls_appkey: "阿里云 NLS Appkey",
+  aliyun_nls_token: "阿里云 NLS Token",
   recognition_quality: "识别质量",
   language_hint: "主要语言",
   chinese_script: "中文输出",
@@ -80,6 +83,7 @@ function fillForm() {
   el("sensitive_filter_enabled").checked = settings.sensitive_filter_enabled;
   el("sensitive_words").value = (settings.sensitive_words || []).join("\n");
   updateSensitiveWordCount();
+  updateEngineControls();
   renderDevices();
 }
 
@@ -157,6 +161,27 @@ function updateBubbleControls() {
   bubbleControlIds.forEach(id => { el(id).disabled = !enabled; });
 }
 
+function updateEngineControls() {
+  const funasr = el("recognition_engine").value === "funasr";
+  const aliyun = el("recognition_engine").value === "aliyun";
+  ["model_size", "recognition_quality", "chinese_script"].forEach(id => {
+    el(id).disabled = funasr || aliyun;
+  });
+  el("compute_preference").disabled = aliyun;
+  el("language_hint").disabled = funasr || aliyun;
+  el("initial_prompt").disabled = aliyun;
+  el("aliyun_nls_appkey").disabled = !aliyun;
+  el("aliyun_nls_token").disabled = !aliyun;
+  el("partial_interval_ms").disabled = aliyun;
+  if (aliyun) {
+    el("engine_hint").textContent = "音频将发送到阿里云智能语音交互 NLS。语言和场景模型需要在 NLS 控制台配置；停顿断句支持 250 到 2000 毫秒。Token 会过期，失效后需要重新获取并保存。";
+  } else if (funasr) {
+    el("engine_hint").textContent = "FunASR Paraformer 主要识别中文和英语，并使用自定义术语作为热词。首次使用前运行 install-funasr.bat；切换引擎需要停止并重新启动字幕。";
+  } else {
+    el("engine_hint").textContent = "Whisper 适合中英日多语言。声音偏小时建议先尝试 +6 到 +12 dB；切换引擎需要停止并重新启动字幕。";
+  }
+}
+
 async function selectLogDirectory() {
   const currentPath = el("log_directory").value.trim();
   const query = currentPath ? `?initial_directory=${encodeURIComponent(currentPath)}` : "";
@@ -196,6 +221,7 @@ async function init() {
 }
 
 el("device_kind").addEventListener("change", renderDevices);
+el("recognition_engine").addEventListener("change", updateEngineControls);
 el("logging_enabled").addEventListener("change", updateLogControls);
 el("bubble_enabled").addEventListener("change", updateBubbleControls);
 el("select_log_directory").addEventListener("click", () => selectLogDirectory().catch(error => notify(error.message)));

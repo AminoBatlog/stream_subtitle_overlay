@@ -18,7 +18,7 @@ class SessionController:
         self.events = events
         self._lock = threading.RLock()
         self._capture: AudioCapture | None = None
-        self._transcriber: WhisperTranscriber | None = None
+        self._transcriber: Any | None = None
         self._logger: SessionLogger | None = None
         self._running = False
         self._stopping = False
@@ -64,17 +64,41 @@ class SessionController:
                 else None
             )
             self._finalized_ids.clear()
-            self._transcriber = WhisperTranscriber(
-                config.model_size,
-                config.compute_preference,
-                config.recognition_quality,
-                config.language_hint,
-                config.chinese_script,
-                config.initial_prompt,
-                self._on_result,
-                self._set_status,
-                self._on_error,
-            )
+            stream_audio_only = config.recognition_engine == "aliyun"
+            if config.recognition_engine == "aliyun":
+                from .aliyun_transcriber import AliyunRealtimeTranscriber
+
+                self._transcriber = AliyunRealtimeTranscriber(
+                    config.aliyun_nls_appkey,
+                    config.aliyun_nls_token,
+                    config.sample_rate,
+                    config.silence_ms,
+                    self._on_result,
+                    self._set_status,
+                    self._on_error,
+                )
+            elif config.recognition_engine == "funasr":
+                from .funasr_transcriber import FunASRTranscriber
+
+                self._transcriber = FunASRTranscriber(
+                    config.compute_preference,
+                    config.initial_prompt,
+                    self._on_result,
+                    self._set_status,
+                    self._on_error,
+                )
+            else:
+                self._transcriber = WhisperTranscriber(
+                    config.model_size,
+                    config.compute_preference,
+                    config.recognition_quality,
+                    config.language_hint,
+                    config.chinese_script,
+                    config.initial_prompt,
+                    self._on_result,
+                    self._set_status,
+                    self._on_error,
+                )
             self._capture = AudioCapture(
                 config.device_id,
                 config.device_kind,
@@ -85,6 +109,8 @@ class SessionController:
                 self._submit_partial,
                 self._submit_final,
                 self._on_error,
+                self._submit_audio_chunk if stream_audio_only else None,
+                stream_audio_only,
             )
             self._running = True
             self._status = "正在启动..."
@@ -110,13 +136,15 @@ class SessionController:
             transcriber = self._transcriber
         if capture:
             capture.stop()
-        if transcriber:
-            transcriber.stop()
-        with self._lock:
-            self._running = False
-            self._stopping = False
-            self._cleanup()
-            self._status = "已停止"
+        try:
+            if transcriber:
+                transcriber.stop()
+        finally:
+            with self._lock:
+                self._running = False
+                self._stopping = False
+                self._cleanup()
+                self._status = "已停止"
         self._publish({"type": "clear"})
         self._publish({"type": "status", **self.state()})
         return self.state()
@@ -142,6 +170,11 @@ class SessionController:
             transcriber.submit(
                 TranscriptionJob("final", utterance_id, audio, audio_seconds)
             )
+
+    def _submit_audio_chunk(self, audio) -> None:
+        transcriber = self._transcriber
+        if transcriber:
+            transcriber.submit_audio(audio)
 
     def _on_result(self, result: TranscriptionResult) -> None:
         with self._lock:

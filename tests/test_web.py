@@ -35,16 +35,33 @@ def test_settings_and_session_api(tmp_path, monkeypatch):
 
         payload = client.get("/api/settings").json()
         payload["style"]["max_lines"] = 7
+        payload["recognition_engine"] = "funasr"
         payload["sensitive_words"] = ["测试", "test"]
         response = client.put("/api/settings", json=payload)
         assert response.status_code == 200
         assert response.json()["style"]["max_lines"] == 7
+        assert response.json()["recognition_engine"] == "funasr"
         assert response.json()["sensitive_words"] == ["测试", "test"]
 
         with client.websocket_connect("/ws/overlay") as socket:
             event = socket.receive_json()
             assert event["type"] == "init"
             assert event["settings"]["style"]["max_lines"] == 7
+
+
+def test_settings_api_persists_aliyun_credentials(tmp_path):
+    store = SettingsStore(tmp_path / "settings.json")
+    app = create_app(settings=store)
+    with TestClient(app) as client:
+        payload = client.get("/api/settings").json()
+        payload["recognition_engine"] = "aliyun"
+        payload["aliyun_nls_appkey"] = "app-test"
+        payload["aliyun_nls_token"] = "token-test"
+        response = client.put("/api/settings", json=payload)
+
+        assert response.status_code == 200
+        assert response.json()["aliyun_nls_appkey"] == "app-test"
+        assert response.json()["aliyun_nls_token"] == "token-test"
 
 
 def test_invalid_settings_returns_structured_validation_error(tmp_path):
