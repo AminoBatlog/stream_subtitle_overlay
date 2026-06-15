@@ -23,6 +23,7 @@ class SessionController:
         self._running = False
         self._stopping = False
         self._status = "已停止"
+        self._stop_error: str | None = None
         self._finalized_ids: set[int] = set()
         self._sensitive_filter_enabled = True
         self._sensitive_words: list[str] = []
@@ -64,6 +65,7 @@ class SessionController:
                 else None
             )
             self._finalized_ids.clear()
+            self._stop_error = None
             stream_audio_only = config.recognition_engine == "aliyun"
             if config.recognition_engine == "aliyun":
                 from .aliyun_transcriber import AliyunRealtimeTranscriber
@@ -144,7 +146,7 @@ class SessionController:
                 self._running = False
                 self._stopping = False
                 self._cleanup()
-                self._status = "已停止"
+                self._status = self._stop_error or "已停止"
         self._publish({"type": "clear"})
         self._publish({"type": "status", **self.state()})
         return self.state()
@@ -203,6 +205,9 @@ class SessionController:
             )
 
     def _on_error(self, message: str) -> None:
-        self._set_status(f"错误: {message}")
+        error_status = f"错误: {message}"
+        with self._lock:
+            self._stop_error = error_status
+        self._set_status(error_status)
         if self._running:
             threading.Thread(target=self.stop, name="session-stop", daemon=True).start()

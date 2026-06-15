@@ -1,12 +1,13 @@
 const ids = ["device_kind", "device_id", "recognition_engine", "aliyun_nls_appkey", "aliyun_nls_token", "model_size", "compute_preference", "recognition_quality", "language_hint", "chinese_script", "initial_prompt", "audio_gain_db", "silence_ms", "partial_interval_ms"];
-const styleIds = ["width", "height", "font_family", "font_size", "text_color", "outline_color", "outline_width", "background_color", "background_opacity", "text_align", "line_height", "max_lines", "caption_hold_seconds", "caption_fade_ms", "bubble_corner", "bubble_tail_size", "bubble_radius", "bubble_border_color", "bubble_border_width", "bubble_padding_x", "bubble_padding_y"];
+const styleIds = ["width", "height", "font_family", "font_size", "text_color", "outline_color", "outline_width", "background_color", "background_opacity", "text_align", "line_height", "max_lines", "caption_hold_seconds", "caption_fade_ms", "bubble_mode", "bubble_image_fit", "bubble_width", "bubble_height", "caption_area_x", "caption_area_y", "caption_area_width", "caption_area_height", "bubble_corner", "bubble_tail_size", "bubble_radius", "bubble_border_color", "bubble_border_width", "bubble_padding_x", "bubble_padding_y"];
 let settings;
 let devices = [];
 let running = false;
 
 const el = id => document.getElementById(id);
-const numberIds = new Set(["audio_gain_db", "silence_ms", "partial_interval_ms", "width", "height", "font_size", "outline_width", "background_opacity", "line_height", "max_lines", "caption_hold_seconds", "caption_fade_ms", "bubble_tail_size", "bubble_radius", "bubble_border_width", "bubble_padding_x", "bubble_padding_y"]);
-const bubbleControlIds = ["bubble_corner", "bubble_tail_size", "bubble_radius", "bubble_border_color", "bubble_border_width", "bubble_padding_x", "bubble_padding_y"];
+const numberIds = new Set(["audio_gain_db", "silence_ms", "partial_interval_ms", "width", "height", "font_size", "outline_width", "background_opacity", "line_height", "max_lines", "caption_hold_seconds", "caption_fade_ms", "bubble_width", "bubble_height", "caption_area_x", "caption_area_y", "caption_area_width", "caption_area_height", "bubble_tail_size", "bubble_radius", "bubble_border_width", "bubble_padding_x", "bubble_padding_y"]);
+const builtInBubbleControlIds = ["bubble_corner", "bubble_tail_size", "bubble_radius", "bubble_border_color", "bubble_border_width"];
+const commonBubbleControlIds = ["bubble_mode", "bubble_padding_x", "bubble_padding_y"];
 const fieldNames = {
   model_size: "模型",
   recognition_engine: "识别引擎",
@@ -32,6 +33,12 @@ const fieldNames = {
   bubble_tail_size: "尾巴大小",
   bubble_radius: "气泡圆角",
   bubble_border_width: "气泡边框宽度",
+  bubble_width: "气泡宽度",
+  bubble_height: "气泡高度",
+  caption_area_x: "字幕区域横向位置",
+  caption_area_y: "字幕区域纵向位置",
+  caption_area_width: "字幕区域宽度",
+  caption_area_height: "字幕区域高度",
   bubble_padding_x: "水平内边距",
   bubble_padding_y: "垂直内边距",
 };
@@ -76,6 +83,8 @@ function fillForm() {
   styleIds.forEach(id => el(id).value = settings.style[id]);
   el("bubble_enabled").checked = settings.style.bubble_enabled;
   updateBubbleControls();
+  updateBubblePreview();
+  renderBubbleEditor();
   el("opacity_value").textContent = settings.style.background_opacity;
   el("logging_enabled").checked = settings.logging_enabled;
   el("log_directory").value = settings.log_directory || "";
@@ -158,7 +167,154 @@ function updateLogControls() {
 
 function updateBubbleControls() {
   const enabled = el("bubble_enabled").checked;
-  bubbleControlIds.forEach(id => { el(id).disabled = !enabled; });
+  const custom = el("bubble_mode").value === "custom";
+  commonBubbleControlIds.forEach(id => { el(id).disabled = !enabled; });
+  builtInBubbleControlIds.forEach(id => { el(id).disabled = !enabled || custom; });
+  el("bubble_image_fit").disabled = !enabled || !custom;
+  el("bubble_image_file").disabled = !enabled;
+  el("upload_bubble_image").disabled = !enabled;
+  el("delete_bubble_image").disabled = !enabled;
+  renderBubbleEditor();
+}
+
+function updateBubblePreview(url) {
+  const image = el("bubble_image_preview");
+  const revision = settings?.style?.bubble_image_revision || 0;
+  const source = url || `/api/assets/custom-bubble?v=${revision}`;
+  image.onload = () => {
+    image.classList.add("available");
+    el("bubble_image_status").textContent = "已上传，可在 OBS 预览中查看效果";
+    renderBubbleEditor();
+  };
+  image.onerror = () => {
+    image.classList.remove("available");
+    el("bubble_image_status").textContent = "尚未上传";
+  };
+  image.src = source;
+}
+
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+function editorStyle() {
+  return {
+    bubble_width: Number(el("bubble_width").value) || 1280,
+    bubble_height: Number(el("bubble_height").value) || 240,
+    caption_area_x: Number(el("caption_area_x").value) || 0,
+    caption_area_y: Number(el("caption_area_y").value) || 0,
+    caption_area_width: Number(el("caption_area_width").value) || 0.92,
+    caption_area_height: Number(el("caption_area_height").value) || 0.78,
+  };
+}
+
+function renderBubbleEditor() {
+  const stage = el("bubble_editor");
+  const frame = el("bubble_editor_frame");
+  const area = el("caption_area_editor");
+  const image = el("bubble_editor_image");
+  if (!stage || !frame || !area || !stage.clientWidth) return;
+  const s = editorStyle();
+  const scaleX = stage.clientWidth / 1920;
+  const scaleY = stage.clientHeight / 1080;
+  frame.style.width = `${clamp(s.bubble_width, 160, 1920) * scaleX}px`;
+  frame.style.height = `${clamp(s.bubble_height, 80, 1080) * scaleY}px`;
+  frame.style.background = el("bubble_mode").value === "built-in"
+    ? hexRgba(el("background_color").value, Number(el("background_opacity").value))
+    : "rgba(0,0,0,.08)";
+  area.style.left = `${s.caption_area_x * 100}%`;
+  area.style.top = `${s.caption_area_y * 100}%`;
+  area.style.width = `${s.caption_area_width * 100}%`;
+  area.style.height = `${s.caption_area_height * 100}%`;
+  image.style.objectFit = {stretch: "fill", contain: "contain", cover: "cover"}[el("bubble_image_fit").value] || "fill";
+  image.style.display = el("bubble_mode").value === "custom" && el("bubble_image_preview").classList.contains("available") ? "block" : "none";
+  image.src = el("bubble_image_preview").src || "";
+  el("bubble_editor_size").textContent = `气泡 ${Math.round(s.bubble_width)} × ${Math.round(s.bubble_height)} px`;
+  updateInteractivePreview();
+}
+
+function hexRgba(hex, alpha) {
+  const value = hex.replace("#", "");
+  const n = Number.parseInt(value.length === 3 ? value.split("").map(x => x + x).join("") : value, 16);
+  return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
+
+function setEditorValues(values) {
+  Object.entries(values).forEach(([id, value]) => { el(id).value = value; });
+  el("width").value = el("bubble_width").value;
+  el("height").value = el("bubble_height").value;
+  renderBubbleEditor();
+}
+
+function updateInteractivePreview() {
+  const iframe = el("obs_preview");
+  if (!iframe?.contentWindow || !settings) return;
+  iframe.contentWindow.postMessage({type: "preview-settings", settings: collect()}, location.origin);
+}
+
+el("obs_preview").addEventListener("load", updateInteractivePreview);
+
+function startEditorDrag(event, mode) {
+  if (!el("bubble_enabled").checked) return;
+  event.preventDefault();
+  const startX = event.clientX;
+  const startY = event.clientY;
+  const start = editorStyle();
+  const frameRect = el("bubble_editor_frame").getBoundingClientRect();
+  const stageRect = el("bubble_editor").getBoundingClientRect();
+
+  const move = moveEvent => {
+    const dx = moveEvent.clientX - startX;
+    const dy = moveEvent.clientY - startY;
+    if (mode === "bubble") {
+      setEditorValues({
+        bubble_width: Math.round(clamp(start.bubble_width + (dx / stageRect.width) * 3840, 160, 1920)),
+        bubble_height: Math.round(clamp(start.bubble_height - (dy / stageRect.height) * 1080, 80, 1080)),
+      });
+      return;
+    }
+    if (mode === "caption-move") {
+      setEditorValues({
+        caption_area_x: clamp(start.caption_area_x + dx / frameRect.width, 0, 1 - start.caption_area_width),
+        caption_area_y: clamp(start.caption_area_y + dy / frameRect.height, 0, 1 - start.caption_area_height),
+      });
+      return;
+    }
+    setEditorValues({
+      caption_area_width: clamp(start.caption_area_width + dx / frameRect.width, 0.05, 1 - start.caption_area_x),
+      caption_area_height: clamp(start.caption_area_height + dy / frameRect.height, 0.05, 1 - start.caption_area_y),
+    });
+  };
+  const end = () => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", end);
+    window.removeEventListener("pointercancel", end);
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", end);
+  window.addEventListener("pointercancel", end);
+}
+
+async function uploadBubbleImage() {
+  const file = el("bubble_image_file").files[0];
+  if (!file) {
+    notify("请先选择气泡图片");
+    return;
+  }
+  const result = await request("/api/assets/custom-bubble", {
+    method: "POST",
+    headers: {"Content-Type": file.type || "application/octet-stream"},
+    body: file,
+  });
+  settings = result.settings;
+  fillForm();
+  updateBubblePreview(result.url);
+  notify("自定义气泡已上传并启用");
+}
+
+async function deleteBubbleImage() {
+  const result = await request("/api/assets/custom-bubble", {method: "DELETE"});
+  settings = result.settings;
+  fillForm();
+  notify("自定义气泡已删除，已切换为内置气泡");
 }
 
 function updateEngineControls() {
@@ -224,6 +380,18 @@ el("device_kind").addEventListener("change", renderDevices);
 el("recognition_engine").addEventListener("change", updateEngineControls);
 el("logging_enabled").addEventListener("change", updateLogControls);
 el("bubble_enabled").addEventListener("change", updateBubbleControls);
+el("bubble_mode").addEventListener("change", updateBubbleControls);
+el("bubble_image_fit").addEventListener("change", renderBubbleEditor);
+el("background_color").addEventListener("input", renderBubbleEditor);
+el("background_opacity").addEventListener("input", renderBubbleEditor);
+el("bubble_editor_frame").querySelector(".bubble-resize-handle").addEventListener("pointerdown", event => startEditorDrag(event, "bubble"));
+el("caption_area_editor").addEventListener("pointerdown", event => {
+  if (event.target.classList.contains("caption-resize-handle")) return;
+  startEditorDrag(event, "caption-move");
+});
+el("caption_area_editor").querySelector(".caption-resize-handle").addEventListener("pointerdown", event => startEditorDrag(event, "caption-resize"));
+el("upload_bubble_image").addEventListener("click", () => uploadBubbleImage().catch(error => notify(error.message)));
+el("delete_bubble_image").addEventListener("click", () => deleteBubbleImage().catch(error => notify(error.message)));
 el("select_log_directory").addEventListener("click", () => selectLogDirectory().catch(error => notify(error.message)));
 el("sensitive_words").addEventListener("input", updateSensitiveWordCount);
 el("import_sensitive_words").addEventListener("click", () => importSensitiveWords().catch(error => notify(error.message)));
@@ -232,4 +400,5 @@ el("save").addEventListener("click", () => save().catch(error => notify(error.me
 el("toggle").addEventListener("click", toggle);
 el("open_overlay").addEventListener("click", () => window.open("/overlay", "_blank"));
 setInterval(() => request("/api/session").then(showState).catch(() => {}), 1500);
+window.addEventListener("resize", renderBubbleEditor);
 init();

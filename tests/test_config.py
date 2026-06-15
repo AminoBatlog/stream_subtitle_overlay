@@ -1,3 +1,6 @@
+import pytest
+from pydantic import ValidationError
+
 from subtitle_overlay.config import AppSettings, SettingsStore
 
 
@@ -50,6 +53,15 @@ def test_bubble_style_is_persisted(tmp_path):
     store = SettingsStore(path)
     value = AppSettings()
     value.style.bubble_enabled = True
+    value.style.bubble_mode = "custom"
+    value.style.bubble_image_fit = "contain"
+    value.style.bubble_image_revision = 3
+    value.style.bubble_width = 960
+    value.style.bubble_height = 360
+    value.style.caption_area_x = 0.1
+    value.style.caption_area_y = 0.2
+    value.style.caption_area_width = 0.8
+    value.style.caption_area_height = 0.6
     value.style.bubble_corner = "top-right"
     value.style.bubble_tail_size = 32
     value.style.bubble_border_color = "#ff00aa"
@@ -60,9 +72,34 @@ def test_bubble_style_is_persisted(tmp_path):
 
     loaded = SettingsStore(path).get()
     assert loaded.style.bubble_enabled is True
+    assert loaded.style.bubble_mode == "custom"
+    assert loaded.style.bubble_image_fit == "contain"
+    assert loaded.style.bubble_image_revision == 3
+    assert loaded.style.bubble_width == 960
+    assert loaded.style.bubble_height == 360
+    assert loaded.style.caption_area_x == 0.1
+    assert loaded.style.caption_area_y == 0.2
+    assert loaded.style.caption_area_width == 0.8
+    assert loaded.style.caption_area_height == 0.6
     assert loaded.style.bubble_corner == "top-right"
     assert loaded.style.bubble_tail_size == 32
     assert loaded.style.bubble_border_color == "#ff00aa"
     assert loaded.style.bubble_border_width == 4
     assert loaded.style.caption_hold_seconds == 3.5
     assert loaded.style.caption_fade_ms == 1200
+
+
+def test_old_style_dimensions_migrate_to_bubble_dimensions():
+    style = AppSettings.model_validate(
+        {"style": {"width": 900, "height": 180}}
+    ).style
+
+    assert style.bubble_width == 900
+    assert style.bubble_height == 180
+
+
+def test_caption_area_cannot_extend_outside_bubble():
+    with pytest.raises(ValidationError, match="横向范围不能超出气泡"):
+        AppSettings.model_validate(
+            {"style": {"caption_area_x": 0.8, "caption_area_width": 0.4}}
+        )

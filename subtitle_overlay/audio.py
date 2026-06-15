@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+import warnings
 from dataclasses import dataclass
 from typing import Callable
 
@@ -141,56 +142,66 @@ class AudioCapture:
             microphone, self.device_name = resolve_recorder(
                 self.device_id, self.device_kind
             )
-            with microphone.recorder(samplerate=self.sample_rate) as recorder:
-                while not self._stop.is_set():
-                    chunk = self._mono(recorder.record(numframes=frames))
-                    chunk = self._apply_gain(chunk, self.gain_db)
-                    if self.on_chunk:
-                        self.on_chunk(chunk)
-                    if self.stream_audio_only:
-                        continue
-                    captured_frames += len(chunk)
-                    rms = float(np.sqrt(np.mean(np.square(chunk)))) if len(chunk) else 0.0
-                    # A conservative fixed floor works well for normalized WASAPI samples.
-                    voiced = rms >= 0.008
+            sc = _soundcard()
+            with warnings.catch_warnings():
+                warnings.filterwarnings(
+                    "ignore",
+                    message="data discontinuity in recording",
+                    category=sc.SoundcardRuntimeWarning,
+                )
+                with microphone.recorder(
+                    samplerate=self.sample_rate,
+                    blocksize=frames * 4,
+                ) as recorder:
+                    while not self._stop.is_set():
+                        chunk = self._mono(recorder.record(numframes=frames))
+                        chunk = self._apply_gain(chunk, self.gain_db)
+                        if self.on_chunk:
+                            self.on_chunk(chunk)
+                        if self.stream_audio_only:
+                            continue
+                        captured_frames += len(chunk)
+                        rms = float(np.sqrt(np.mean(np.square(chunk)))) if len(chunk) else 0.0
+                        # A conservative fixed floor works well for normalized WASAPI samples.
+                        voiced = rms >= 0.008
 
-                    if not speech:
-                        preroll.append(chunk)
-                        preroll = preroll[-2:]
-                        if voiced:
-                            utterance_id += 1
-                            speech = list(preroll)
-                            silent_chunks = 0
+                        if not speech:
+                            preroll.append(chunk)
+                            preroll = preroll[-2:]
+                            if voiced:
+                                utterance_id += 1
+                                speech = list(preroll)
+                                silent_chunks = 0
+                                chunks_since_partial = 0
+                            continue
+
+                        speech.append(chunk)
+                        chunks_since_partial += 1
+                        silent_chunks = 0 if voiced else silent_chunks + 1
+                        audio_seconds = captured_frames / self.sample_rate
+
+                        if chunks_since_partial >= partial_chunks and silent_chunks < silence_chunks_needed:
+                            self.on_partial(utterance_id, np.concatenate(speech), audio_seconds)
                             chunks_since_partial = 0
-                        continue
 
-                    speech.append(chunk)
-                    chunks_since_partial += 1
-                    silent_chunks = 0 if voiced else silent_chunks + 1
-                    audio_seconds = captured_frames / self.sample_rate
+                        reached_max_length = len(speech) >= max_utterance_chunks
+                        if silent_chunks >= silence_chunks_needed or reached_max_length:
+                            trailing = silent_chunks * frames
+                            combined = np.concatenate(speech)
+                            if not reached_max_length and trailing < len(combined):
+                                combined = combined[:-trailing]
+                            if len(combined) >= self.sample_rate // 3:
+                                self.on_final(utterance_id, combined, audio_seconds)
+                            speech = []
+                            preroll = [chunk] if reached_max_length and voiced else []
+                            silent_chunks = 0
 
-                    if chunks_since_partial >= partial_chunks and silent_chunks < silence_chunks_needed:
-                        self.on_partial(utterance_id, np.concatenate(speech), audio_seconds)
-                        chunks_since_partial = 0
-
-                    reached_max_length = len(speech) >= max_utterance_chunks
-                    if silent_chunks >= silence_chunks_needed or reached_max_length:
-                        trailing = silent_chunks * frames
+                    if speech:
                         combined = np.concatenate(speech)
-                        if not reached_max_length and trailing < len(combined):
-                            combined = combined[:-trailing]
                         if len(combined) >= self.sample_rate // 3:
-                            self.on_final(utterance_id, combined, audio_seconds)
-                        speech = []
-                        preroll = [chunk] if reached_max_length and voiced else []
-                        silent_chunks = 0
-
-                if speech:
-                    combined = np.concatenate(speech)
-                    if len(combined) >= self.sample_rate // 3:
-                        self.on_final(
-                            utterance_id, combined, captured_frames / self.sample_rate
-                        )
+                            self.on_final(
+                                utterance_id, combined, captured_frames / self.sample_rate
+                            )
         except Exception as exc:  # hardware failures need to reach the UI
             logger.exception("Audio capture failed")
             self.on_error(str(exc))

@@ -188,3 +188,26 @@ def test_session_cleanup_survives_transcriber_stop_error(tmp_path, monkeypatch):
         "stopping": False,
         "status": "已停止",
     }
+
+
+def test_error_status_is_preserved_after_automatic_stop(tmp_path, monkeypatch):
+    settings = SettingsStore(tmp_path / "settings.json")
+    settings.update(AppSettings(logging_enabled=False))
+    monkeypatch.setattr(
+        "subtitle_overlay.session.resolve_recorder",
+        lambda *args: (object(), "Test Device"),
+    )
+    monkeypatch.setattr("subtitle_overlay.session.AudioCapture", FakeCapture)
+    monkeypatch.setattr("subtitle_overlay.session.WhisperTranscriber", FakeTranscriber)
+    controller = SessionController(settings, EventBus())
+    controller.start()
+    controller._on_error("连接断开")
+
+    for _ in range(100):
+        if not controller.state()["running"]:
+            break
+        import time
+
+        time.sleep(0.01)
+
+    assert controller.state()["status"] == "错误: 连接断开"

@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import json
+import logging
+import queue
 import threading
+import time
 import uuid
 from collections.abc import Callable
 from typing import Any
@@ -13,7 +16,9 @@ from .transcriber import TranscriptionResult
 
 
 NLS_URL = "wss://nls-gateway-cn-shanghai.aliyuncs.com/ws/v1"
+NLS_HOST = "nls-gateway-cn-shanghai.aliyuncs.com"
 NLS_SUCCESS = 20000000
+logger = logging.getLogger(__name__)
 
 
 class AliyunRealtimeTranscriber:
@@ -36,11 +41,19 @@ class AliyunRealtimeTranscriber:
         self.on_error = on_error
         self._socket: Any | None = None
         self._receiver: threading.Thread | None = None
+        self._sender: threading.Thread | None = None
+        self._audio_queue: queue.Queue[bytes | None] = queue.Queue(maxsize=100)
         self._lock = threading.RLock()
         self._send_lock = threading.Lock()
+        self._reconnect_lock = threading.Lock()
         self._stopped = False
         self._error_reported = False
         self._task_id = uuid.uuid4().hex
+        self._last_sentence_index = 0
+        self._index_offset = 0
+        self._connected_at = 0.0
+        self._sent_audio_bytes = 0
+        self._pending_sentences: dict[int, tuple[str, float]] = {}
 
     def _command(self, name: str, payload: dict[str, Any] | None = None) -> str:
         message = {
@@ -65,8 +78,27 @@ class AliyunRealtimeTranscriber:
             raise RuntimeError("WebSocket 依赖尚未安装，请重新运行 run.bat") from exc
 
         self.on_status("正在连接阿里云智能语音交互...")
+        logger.info("Connecting to Aliyun NLS, proxy=bypassed")
+        self._connect()
+        self._receiver = threading.Thread(
+            target=self._receive_loop, name="aliyun-nls", daemon=True
+        )
+        self._receiver.start()
+        self._sender = threading.Thread(
+            target=self._send_loop, name="aliyun-nls-send", daemon=True
+        )
+        self._sender.start()
+        logger.info("Aliyun NLS connected, task_id=%s", self._task_id)
+        self.on_status("阿里云智能语音交互已连接")
+
+    def _connect(self) -> None:
+        import websocket
+
+        self._task_id = uuid.uuid4().hex
         socket = websocket.create_connection(
-            f"{NLS_URL}?token={quote(self.token, safe='')}", timeout=10
+            f"{NLS_URL}?token={quote(self.token, safe='')}",
+            timeout=10,
+            http_no_proxy=[NLS_HOST],
         )
         self._socket = socket
         try:
@@ -93,11 +125,8 @@ class AliyunRealtimeTranscriber:
             self._close_socket()
             raise
         socket.settimeout(1)
-        self._receiver = threading.Thread(
-            target=self._receive_loop, name="aliyun-nls", daemon=True
-        )
-        self._receiver.start()
-        self.on_status("阿里云智能语音交互已连接")
+        self._connected_at = time.monotonic()
+        self._sent_audio_bytes = 0
 
     def stop(self) -> None:
         with self._lock:
@@ -105,6 +134,17 @@ class AliyunRealtimeTranscriber:
                 return
             self._stopped = True
             socket = self._socket
+        logger.info("Stopping Aliyun NLS, task_id=%s", self._task_id)
+        try:
+            self._audio_queue.put_nowait(None)
+        except queue.Full:
+            try:
+                self._audio_queue.get_nowait()
+            except queue.Empty:
+                pass
+            self._audio_queue.put_nowait(None)
+        if self._sender and self._sender.is_alive():
+            self._sender.join(timeout=3)
         if socket:
             try:
                 with self._send_lock:
@@ -125,10 +165,33 @@ class AliyunRealtimeTranscriber:
             np.clip(audio, -1.0, 1.0) * 32767.0, dtype="<i2"
         ).tobytes()
         try:
+            self._audio_queue.put_nowait(pcm)
+        except queue.Full:
+            self._report_error("NLS 网络发送速度过慢，音频缓冲已满")
+
+    def _send_loop(self) -> None:
+        try:
             import websocket
 
-            with self._send_lock:
-                socket.send(pcm, opcode=websocket.ABNF.OPCODE_BINARY)
+            while True:
+                pcm = self._audio_queue.get()
+                if pcm is None:
+                    break
+                with self._lock:
+                    socket = self._socket
+                if not socket:
+                    if not self._reconnect("连接已关闭", socket):
+                        break
+                    with self._lock:
+                        socket = self._socket
+                try:
+                    with self._send_lock:
+                        socket.send(pcm, opcode=websocket.ABNF.OPCODE_BINARY)
+                    self._sent_audio_bytes += len(pcm)
+                except Exception as exc:
+                    if not self._reconnect(f"发送失败: {exc}", socket):
+                        break
+                    self._audio_queue.put_nowait(pcm)
         except Exception as exc:
             self._report_error(f"发送 NLS 音频失败: {exc}")
 
@@ -147,8 +210,10 @@ class AliyunRealtimeTranscriber:
         return event
 
     def _receive_loop(self) -> None:
-        try:
-            while not self._stopped:
+        while not self._stopped:
+            try:
+                with self._lock:
+                    socket = self._socket
                 try:
                     event = self._receive_event()
                 except TimeoutError:
@@ -158,12 +223,71 @@ class AliyunRealtimeTranscriber:
                         continue
                     raise
                 if event.get("header", {}).get("name") == "TranscriptionCompleted":
-                    break
+                    if not self._stopped:
+                        self._reconnect("服务端提前结束识别", socket)
+                    continue
                 self._handle_event(event)
-        except Exception as exc:
-            self._report_error(str(exc))
-        finally:
+            except Exception as exc:
+                if not self._reconnect(str(exc), socket):
+                    break
+
+    def _reconnect(self, reason: str, failed_socket: Any | None) -> bool:
+        if self._stopped:
+            return False
+        with self._reconnect_lock:
+            if self._stopped:
+                return False
+            with self._lock:
+                current_socket = self._socket
+            if current_socket is not None and current_socket is not failed_socket:
+                logger.info("Aliyun NLS was already reconnected by another worker")
+                return True
+            logger.warning(
+                "Aliyun NLS connection interrupted, task_id=%s, connected=%.1fs, audio_sent=%.1fs, close_status=%s, reason=%s",
+                self._task_id,
+                max(0.0, time.monotonic() - self._connected_at),
+                self._sent_audio_bytes / (self.sample_rate * 2),
+                self._socket_close_status(failed_socket),
+                reason,
+            )
+            self._finalize_pending_sentences()
             self._close_socket()
+            self._index_offset += self._last_sentence_index
+            self._last_sentence_index = 0
+            last_error = reason
+            for attempt in range(1, 4):
+                logger.info("Aliyun NLS reconnect attempt %d/3", attempt)
+                self.on_status(f"阿里云连接中断，正在重连 ({attempt}/3)...")
+                if attempt > 1:
+                    time.sleep(attempt)
+                try:
+                    self._connect()
+                    logger.info(
+                        "Aliyun NLS reconnected successfully, task_id=%s",
+                        self._task_id,
+                    )
+                    self.on_status("阿里云智能语音交互已重新连接")
+                    return True
+                except Exception as exc:
+                    last_error = str(exc)
+                    logger.warning(
+                        "Aliyun NLS reconnect attempt %d/3 failed: %s",
+                        attempt,
+                        last_error,
+                    )
+            logger.error("Aliyun NLS reconnect failed after 3 attempts: %s", last_error)
+            self._report_error(f"NLS 自动重连失败: {last_error}")
+            return False
+
+    @staticmethod
+    def _socket_close_status(socket: Any | None) -> str:
+        if socket is None:
+            return "unavailable"
+        status = getattr(socket, "status", None)
+        if status is None:
+            status = getattr(socket, "close_status_code", None)
+        connected = getattr(socket, "connected", None)
+        return f"code={status}, connected={connected}"
 
     def _handle_event(self, event: dict[str, Any]) -> None:
         name = event.get("header", {}).get("name")
@@ -173,15 +297,40 @@ class AliyunRealtimeTranscriber:
         text = str(payload.get("result", "")).strip()
         if not text:
             return
+        sentence_index = int(payload.get("index", 1))
+        self._last_sentence_index = max(self._last_sentence_index, sentence_index)
+        audio_seconds = float(payload.get("time", 0)) / 1000.0
+        if name == "SentenceEnd":
+            self._pending_sentences.pop(sentence_index, None)
+        else:
+            self._pending_sentences[sentence_index] = (text, audio_seconds)
         self.on_result(
             TranscriptionResult(
                 kind="final" if name == "SentenceEnd" else "partial",
-                utterance_id=int(payload.get("index", 1)),
+                utterance_id=self._index_offset + sentence_index,
                 text=text,
                 language=None,
-                audio_seconds=float(payload.get("time", 0)) / 1000.0,
+                audio_seconds=audio_seconds,
             )
         )
+
+    def _finalize_pending_sentences(self) -> None:
+        pending = sorted(self._pending_sentences.items())
+        self._pending_sentences.clear()
+        for sentence_index, (text, audio_seconds) in pending:
+            logger.info(
+                "Finalizing interrupted NLS sentence before reconnect, index=%d",
+                sentence_index,
+            )
+            self.on_result(
+                TranscriptionResult(
+                    kind="final",
+                    utterance_id=self._index_offset + sentence_index,
+                    text=text,
+                    language=None,
+                    audio_seconds=audio_seconds,
+                )
+            )
 
     def _close_socket(self) -> None:
         with self._lock:
@@ -198,4 +347,5 @@ class AliyunRealtimeTranscriber:
             if self._error_reported or self._stopped:
                 return
             self._error_reported = True
+        logger.error("Aliyun NLS fatal error: %s", message)
         self.on_error(f"阿里云智能语音交互失败: {message}")

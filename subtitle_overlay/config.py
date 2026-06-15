@@ -3,9 +3,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from threading import RLock
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from .paths import ensure_data_dirs
 
@@ -26,6 +26,15 @@ class CaptionStyle(BaseModel):
     caption_hold_seconds: float = Field(5.0, ge=0.0, le=120.0)
     caption_fade_ms: int = Field(800, ge=0, le=10000)
     bubble_enabled: bool = False
+    bubble_mode: Literal["built-in", "custom"] = "built-in"
+    bubble_image_fit: Literal["stretch", "contain", "cover"] = "stretch"
+    bubble_image_revision: int = Field(0, ge=0)
+    bubble_width: int = Field(1280, ge=160, le=7680)
+    bubble_height: int = Field(240, ge=80, le=4320)
+    caption_area_x: float = Field(0.04, ge=0.0, le=0.95)
+    caption_area_y: float = Field(0.08, ge=0.0, le=0.95)
+    caption_area_width: float = Field(0.92, ge=0.05, le=1.0)
+    caption_area_height: float = Field(0.78, ge=0.05, le=1.0)
     bubble_corner: Literal["top-left", "top-right", "bottom-left", "bottom-right"] = "bottom-left"
     bubble_tail_size: int = Field(24, ge=8, le=80)
     bubble_radius: int = Field(18, ge=0, le=80)
@@ -33,6 +42,23 @@ class CaptionStyle(BaseModel):
     bubble_border_width: int = Field(2, ge=0, le=12)
     bubble_padding_x: int = Field(24, ge=0, le=120)
     bubble_padding_y: int = Field(14, ge=0, le=80)
+
+    @model_validator(mode="before")
+    @classmethod
+    def migrate_bubble_dimensions(cls, value: Any) -> Any:
+        if isinstance(value, dict):
+            value = dict(value)
+            value.setdefault("bubble_width", value.get("width", 1280))
+            value.setdefault("bubble_height", value.get("height", 240))
+        return value
+
+    @model_validator(mode="after")
+    def validate_caption_area(self):
+        if self.caption_area_x + self.caption_area_width > 1.000001:
+            raise ValueError("字幕区域横向范围不能超出气泡")
+        if self.caption_area_y + self.caption_area_height > 1.000001:
+            raise ValueError("字幕区域纵向范围不能超出气泡")
+        return self
 
 
 class AppSettings(BaseModel):

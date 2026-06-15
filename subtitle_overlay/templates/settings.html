@@ -64,8 +64,14 @@
     <section class="card">
       <h2>字幕样式</h2>
       <div class="grid">
-        <label>宽度<input id="width" type="number" min="320" max="7680"></label>
-        <label>高度<input id="height" type="number" min="80" max="4320"></label>
+        <input id="width" type="hidden">
+        <input id="height" type="hidden">
+        <input id="bubble_width" type="hidden">
+        <input id="bubble_height" type="hidden">
+        <input id="caption_area_x" type="hidden">
+        <input id="caption_area_y" type="hidden">
+        <input id="caption_area_width" type="hidden">
+        <input id="caption_area_height" type="hidden">
         <label>字体<input id="font_family" type="text"></label>
         <label>字号<input id="font_size" type="number" min="12" max="160"></label>
         <label>文字颜色<input id="text_color" type="color"></label>
@@ -79,21 +85,42 @@
         <label>定稿后停留（秒）<input id="caption_hold_seconds" type="number" min="0" max="120" step="0.5"></label>
         <label>消失动画（毫秒）<input id="caption_fade_ms" type="number" min="0" max="10000" step="100"></label>
         <label class="checkbox-label"><input id="bubble_enabled" type="checkbox">启用对话气泡</label>
+        <label>气泡来源<select id="bubble_mode"><option value="built-in">内置 CSS 气泡</option><option value="custom">自定义图片</option></select></label>
+        <label>图片适配<select id="bubble_image_fit"><option value="stretch">拉伸铺满</option><option value="contain">完整显示</option><option value="cover">裁剪填充</option></select></label>
+        <label class="wide">上传自定义气泡图片
+          <span class="path-row bubble-upload-row"><input id="bubble_image_file" type="file" accept="image/png,image/webp,image/jpeg"><button id="upload_bubble_image" type="button">上传图片</button><button id="delete_bubble_image" type="button">删除图片</button></span>
+        </label>
+        <div class="wide bubble-image-preview"><img id="bubble_image_preview" alt="自定义气泡预览"><span id="bubble_image_status">尚未上传</span></div>
         <label>气泡尾巴位置<select id="bubble_corner"><option value="top-left">左上角</option><option value="top-right">右上角</option><option value="bottom-left">左下角</option><option value="bottom-right">右下角</option></select></label>
         <label>尾巴大小<input id="bubble_tail_size" type="number" min="8" max="80"></label>
         <label>气泡圆角<input id="bubble_radius" type="number" min="0" max="80"></label>
         <label>气泡边框颜色<input id="bubble_border_color" type="color"></label>
         <label>气泡边框宽度<input id="bubble_border_width" type="number" min="0" max="12"></label>
-        <label>水平内边距<input id="bubble_padding_x" type="number" min="0" max="120"></label>
-        <label>垂直内边距<input id="bubble_padding_y" type="number" min="0" max="80"></label>
+        <input id="bubble_padding_x" type="hidden">
+        <input id="bubble_padding_y" type="hidden">
       </div>
-      <p class="hint">停留时间从字幕定稿后开始计算，设为 0 表示不自动消失。气泡颜色和透明度使用背景设置。</p>
+      <div class="bubble-editor-section">
+        <div class="editor-heading"><strong>可视化气泡布局</strong><span id="bubble_editor_size"></span></div>
+        <div id="bubble_editor" class="bubble-editor" aria-label="气泡和字幕范围编辑器">
+          <div id="bubble_editor_frame" class="bubble-editor-frame">
+            <img id="bubble_editor_image" alt="">
+            <div id="caption_area_editor" class="caption-area-editor">
+              <span>字幕安全区</span>
+              <div class="editor-handle caption-resize-handle" title="拖拽调整字幕范围"></div>
+            </div>
+            <div class="editor-handle bubble-resize-handle" title="拖拽调整气泡尺寸"></div>
+          </div>
+        </div>
+        <p class="hint">拖动蓝色气泡框右上角调整实际 OBS 气泡尺寸；拖动黄色字幕区域可改变位置，拖动其右下角可限制字幕显示范围。字幕会被裁剪在黄色区域内。</p>
+      </div>
+      <p class="hint">停留时间从字幕定稿后开始计算，设为 0 表示不自动消失。自定义图片推荐使用透明 PNG。</p>
       <div class="buttons"><button id="save" class="primary">保存设置</button><button id="open_overlay">打开字幕页</button><code>http://127.0.0.1:8765/overlay</code></div>
     </section>
 
     <section class="card preview-card">
-      <h2>OBS 预览</h2>
-      <iframe src="/overlay" title="字幕预览"></iframe>
+      <h2>OBS 预览（1920 × 1080）</h2>
+      <iframe id="obs_preview" src="/overlay?preview=1" title="字幕预览"></iframe>
+      <p class="hint">该预览完整模拟 1920 × 1080 OBS 浏览器源。请将 OBS 浏览器源的宽度设为 1920、高度设为 1080，才能获得完全一致的像素效果。</p>
     </section>
     <div id="notice" role="status"></div>
   </main>

@@ -1,78 +1,205 @@
 # OBS 实时字幕
 
-Windows 本地实时字幕工具。它可捕获麦克风或系统输出音频，使用 `faster-whisper` 离线识别，并通过透明网页向 OBS Browser Source 输出字幕。
+Windows 实时字幕工具。程序可以捕获麦克风输入或 Windows 系统输出音频，使用本地 Whisper、本地 FunASR 或阿里云智能语音交互 NLS 生成字幕，再通过透明网页输出到 OBS 浏览器源。
+
+## 主要功能
+
+- 捕获麦克风或 WASAPI 系统回放音频。
+- 支持本地 Whisper、本地 FunASR Paraformer、阿里云 NLS 三种识别引擎。
+- 提供实时中间字幕、停顿断句、简繁转换和自定义术语。
+- 字幕新增或修正时从左到右逐字出现，定稿后可自动渐隐。
+- 支持敏感词过滤，OBS 显示星号，日志保留原始文本。
+- 支持内置气泡和自定义 PNG、WebP、JPEG 气泡图片。
+- 可视化拖拽调整气泡尺寸、字幕位置和字幕安全区。
+- 设置页提供与 OBS 一致的 1920x1080 实时字幕预览。
+- 每次启动字幕建立独立日志会话，可关闭日志或更改保存目录。
 
 ## 快速开始
 
-1. 安装 Python 3.10 或更高版本。
-2. 双击 `run.bat`。第一次启动会创建 `.venv` 并安装依赖。
-3. 在自动打开的设置页选择音频设备，保存后点击“启动字幕”。
-4. 在 OBS 添加“浏览器”来源，URL 填写 `http://127.0.0.1:8765/overlay`。
-5. OBS 来源宽高使用设置页中的相同数值，关闭自定义 CSS，并启用页面透明度。
+1. 安装 64 位 Python 3.10 或更高版本。
+2. 双击 `run.bat`。首次运行会创建 `.venv` 并安装基础依赖。
+3. 在设置页选择音频设备和识别引擎，然后点击“启动字幕”。
+4. 在 OBS 添加“浏览器”来源，地址填写：
 
-第一次启动某个 Whisper 模型时会从 Hugging Face 下载模型。下载完成后识别可离线运行。RTX 3080 默认使用 CUDA FP16；如果 CUDA 运行库不可用，会自动回退 CPU INT8。
+```text
+http://127.0.0.1:8765/overlay
+```
 
-### FunASR Paraformer（中文优先）
+5. 将 OBS 浏览器源宽度设为 `1920`、高度设为 `1080`，不要添加自定义 CSS。
 
-1. 双击 `install-funasr.bat` 安装 CUDA 13.0 版 PyTorch、FunASR 和 ModelScope。依赖较大，需要等待下载完成。
-2. 重启程序，在设置页将“识别引擎”改为 `FunASR Paraformer（中文优先）`。
-3. 停止并重新启动字幕。首次加载会从 ModelScope 下载 `paraformer-zh` 和 `ct-punc`。
+设置页地址为 `http://127.0.0.1:8765/settings`。系统托盘菜单可以打开设置、启动字幕、停止字幕或退出程序。
 
-FunASR 模型缓存位于 `models\funasr\cache\`。也可手动将完整模型分别放到 `models\funasr\paraformer-zh\` 和 `models\funasr\ct-punc\`。自定义术语会作为 Paraformer 热词传入。
+## 识别引擎
 
-安装脚本使用 PyTorch 官方 CUDA 13.0 软件源，适用于本项目当前使用的 NVIDIA RTX 3080。若下载中断，可以再次运行，`pip` 会复用已经下载完成的文件。FunASR 适合中文和少量英语，不用于日语；日语场景继续选择 Whisper。
+### Whisper
+
+Whisper 适合中文、英语、日语及混合语言。程序使用 `faster-whisper`，支持 `base`、`small`、`medium`、`turbo` 和 `large-v3`。
+
+- RTX 3080 建议先尝试 `large-v3` 和“准确”质量；延迟过高时改用 `turbo`。
+- 主要使用一种语言时，固定语言通常比自动检测稳定。
+- 中文输出可自动转换为简体。
+- 人名、产品名和专业词可以填写到“自定义术语 / 提示词”。
+- 程序会过滤静音幻觉、异常重复文本，并将超过 20 秒的声音切段。
+
+Whisper 模型存放在项目根目录的 `models` 中，例如：
+
+```text
+models\medium\model.bin
+models\large-v3\model.bin
+models\turbo\model.bin
+```
+
+目录必须是完整的 CTranslate2 模型目录。`models` 可以是指向其他硬盘的 Windows Junction。
+
+### FunASR Paraformer
+
+FunASR 适合以中文为主、夹杂少量英语的低延迟识别，不建议用于日语。
+
+1. 双击 `install-funasr.bat`。
+2. 等待 CUDA 版 PyTorch、FunASR 和 ModelScope 安装完成。
+3. 重启程序并选择“FunASR Paraformer（本地中文）”。
+
+当前安装脚本使用 PyTorch `2.11.0+cu130`，适用于项目测试使用的 RTX 3080。CUDA 不可用时 FunASR 会自动回退 CPU。
+
+自动下载和手动模型目录：
+
+```text
+models\funasr\cache\
+models\funasr\paraformer-zh\
+models\funasr\ct-punc\
+```
+
+程序会强制将 ModelScope 缓存写入项目 `models` 目录，即使该目录是 Junction。自定义术语会作为 FunASR 热词传入。
 
 ### 阿里云智能语音交互 NLS
 
-1. 在阿里云智能语音交互控制台创建项目，并在项目功能配置中选择语言与场景模型。
-2. 获取该项目的 Appkey，并从控制台获取临时 Token。
-3. 在设置页选择“阿里云智能语音交互 NLS（在线）”，填写 Appkey 和 Token 后启动字幕。
+此功能使用阿里云智能语音交互产品，不是阿里云百炼。
 
-当前通过上海公网 NLS WebSocket 网关上传 16kHz、16-bit、单声道 PCM 音频，并启用中间结果、标点和中文数字转换。Token 有有效期，过期后需要重新获取；正式部署建议再接入 AccessKey 自动换取 Token。该模式会产生网络流量和服务费用。
+1. 在[智能语音交互控制台](https://nls-portal.console.aliyun.com/applist)创建项目。
+2. 在项目功能配置中选择实时语音识别的语言和场景模型。
+3. 获取项目 `Appkey` 和临时 `Token`。
+4. 在设置页选择“阿里云智能语音交互 NLS（在线）”并填写这两个值。
 
-### 提高识别准确率
+程序通过上海公网 NLS WebSocket 网关持续发送 16kHz、16-bit、单声道 PCM 音频，每个音频帧为 100ms。NLS 会返回中间结果和最终结果，服务端负责标点、数字转换和断句。
 
-- RTX 3080 10GB 建议使用 `large-v3` 和“准确”质量；若延迟偏高，改用 `turbo`。
-- 主要说中文时将“主要语言”固定为中文；中英日混说时使用自动检测。
-- 将人名、产品名和专业术语填入提示词，多个词可用中文顿号或逗号分隔。
-- “自动转为简体”会在中文识别完成后进行繁体到简体转换。
-- 手动下载时，`large-v3` 放入 `models\large-v3\`，`turbo` 放入 `models\turbo\`。
-- 程序会过滤静音幻觉和异常重复文本，并将超过 20 秒的连续声音自动切段。
+NLS 稳定性处理：
 
-## 使用方式
+- NLS 网关强制直连，不继承系统的 HTTP、HTTPS 或 ALL_PROXY 代理。
+- WebSocket 意外断开后自动重连三次。
+- 重连期间短暂缓存音频，并保证重连后的字幕编号不覆盖旧字幕。
+- 断线时尚未收到 `SentenceEnd` 的临时字幕会自动定稿。
+- 控制台会记录断线原因、连接持续时间、已发送音频时长和重连结果。
+- Token 有有效期，过期后需要重新获取并保存。
 
-- 系统托盘菜单可以打开设置、启动字幕、停止字幕或退出。
-- 每次启动字幕都会新建一次会话。停止后 OBS 字幕立即清空。
-- 日志位于 `%LOCALAPPDATA%\SubtitleOverlay\logs\日期\`，同时生成便于阅读的 TXT 和结构化 JSONL。
-- 设置页可关闭日志，或将日志目录改到其他硬盘；修改后需在下一次字幕会话生效。
-- 字幕样式可启用对话气泡，并调整尾巴四角位置、大小、圆角、边框和内边距；气泡使用字幕背景颜色与透明度。
-- 定稿字幕可设置自动停留秒数和淡出动画时长；停留时间设为 `0` 时不会自动消失。
-- 设置页可启用敏感词过滤，逐行维护词库或导入 TXT；OBS 字幕会显示等长星号，日志仍保留原始识别文本。
-- 设置位于 `%LOCALAPPDATA%\SubtitleOverlay\settings.json`。
-- Whisper 模型位于项目根目录的 `models\` 文件夹。
-- 手动安装模型时，将完整的 CTranslate2 模型文件放入以模型名命名的目录，例如默认模型放入 `models\small\`。程序检测到该目录后会直接离线加载。
-- 需要查看服务日志或托盘不可用时，运行 `run-console.bat`。
+控制台日志示例：
 
-## 音频说明
+```text
+Connecting to Aliyun NLS, proxy=bypassed
+Aliyun NLS connection interrupted, connected=..., audio_sent=..., reason=...
+Aliyun NLS reconnect attempt 1/3
+Aliyun NLS reconnected successfully
+```
+
+## 字幕与动画
+
+- 流式识别更新同一句字幕时，会保留未变化的文字，只让新增或修正部分从左到右逐字出现。
+- 定稿字幕从定稿时间开始计算停留时间，然后按设置的动画时长渐隐。
+- 临时字幕长时间没有更新时也会自动消失，防止网络断线留下永久字幕。
+- 停留时间设为 `0` 时不会自动消失。
+- 字幕超过最大行数后，最旧的字幕会渐隐并移除。
+
+## 气泡与 OBS 预览
+
+气泡支持两种来源：
+
+- 内置 CSS 气泡：可调整尾巴位置、大小、圆角、边框、背景颜色和透明度。
+- 自定义图片：支持 PNG、WebP、JPEG，上传后统一转换为 RGBA PNG。
+
+自定义图片限制为 10 MB、最大 8192x8192 像素，保存位置为：
+
+```text
+%LOCALAPPDATA%\SubtitleOverlay\assets\custom-bubble.png
+```
+
+图片适配方式：
+
+- 拉伸铺满：完整填充气泡区域，可能改变图片比例。
+- 完整显示：保持比例且不裁剪，可能留空白。
+- 裁剪填充：保持比例铺满，可能裁掉图片边缘。
+
+可视化编辑器使用 1920x1080 画布：
+
+- 拖动蓝色气泡框右上角调整实际气泡像素尺寸。
+- 拖动黄色字幕安全区调整文字位置。
+- 拖动黄色区域右下角限制字幕范围。
+- OBS 字幕会被裁剪在安全区内，不会越过气泡边缘。
+
+设置页下方的 OBS 预览使用相同的 1920x1080 虚拟画布。未启动识别时显示占位字幕，启动后实时显示实际字幕。OBS 浏览器源也必须设置为 1920x1080，才能保持字体、气泡和安全区一致。
+
+## 音频设置
 
 - “麦克风输入”捕获指定输入设备。
-- “系统输出”使用 Windows WASAPI loopback 捕获指定扬声器或耳机正在播放的声音。
-- 当前版本一次只捕获一个设备；切换设备或模型前先停止当前会话。
-- 设置页可在识别前增加 `0–30 dB` 数字增益；声音偏小时建议从 `+6 dB` 开始，过高会同时放大噪声。
+- “系统输出”通过 Windows WASAPI loopback 捕获扬声器或耳机正在播放的声音。
+- 当前一次只能捕获一个设备，切换设备或识别引擎前需要停止字幕。
+- 音频增益支持 `0-30 dB`。声音较小时可从 `+6 dB` 开始，增益过高会放大噪声并造成削波。
+- WASAPI 使用约 400ms 录音缓冲，降低系统负载或网络发送导致的音频不连续概率。
+
+## 敏感词与日志
+
+敏感词可以逐行输入或从 TXT 导入，保存后立即应用，无需重启字幕。OBS 中命中的文字会替换为等长星号，TXT 和 JSONL 日志仍保存原始识别结果。
+
+默认数据位置：
+
+```text
+设置：%LOCALAPPDATA%\SubtitleOverlay\settings.json
+日志：%LOCALAPPDATA%\SubtitleOverlay\logs\日期\
+气泡：%LOCALAPPDATA%\SubtitleOverlay\assets\custom-bubble.png
+模型：项目根目录\models\
+```
+
+设置页可以关闭日志或将日志目录改到其他硬盘。每次打开字幕功能都会创建新的日志会话。
+
+## 常见问题
+
+### NLS 频繁断开
+
+查看控制台中的 `reason=`、`connected=` 和 `audio_sent=`。`Connection to remote host was lost` 表示底层连接被远端或网络设备关闭，不是 NLS 业务状态码。程序已对 NLS 网关绕过本地代理并自动重连。
+
+### NLS 运行后显示错误
+
+确认 Token 未过期、Appkey 与 Token 属于同一阿里云账号，并检查控制台是否返回 `NLS 服务错误 4xxxxxxx`。
+
+### 模型没有下载到项目目录
+
+Whisper 使用项目 `models` 作为下载目录；FunASR 使用 `models\funasr\cache`。如果 `models` 是 Junction，文件会写入链接指向的目标硬盘。
+
+### 控制台出现 data discontinuity
+
+这是 Windows WASAPI 音频缓冲不连续警告。程序已经增加录音缓冲，并精确过滤该可恢复警告。若识别仍断续，应检查系统负载、音频设备和采样率。
 
 ## 开发与测试
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\python -m pip install -r requirements-dev.txt
-.venv\Scripts\python -m pytest
-.venv\Scripts\python -m subtitle_overlay.main --no-tray
+.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.venv\Scripts\python.exe -m pytest -q
+.venv\Scripts\python.exe -m subtitle_overlay.main --no-tray
 ```
+
+需要查看控制台日志时可以运行 `run-console.bat`。
 
 ## 构建 Windows 发布包
 
-双击 `build.bat`。脚本会安装 PyInstaller 并生成 `dist\SubtitleOverlay\SubtitleOverlay.exe`。整个 `dist\SubtitleOverlay\` 目录是发布包，移动到其他电脑时必须复制整个目录，不能只复制 EXE。
+双击 `build.bat`，输出目录为：
 
-模型不会自动打进发布包。将手动下载的模型目录复制到 `dist\SubtitleOverlay\models\`，例如 `dist\SubtitleOverlay\models\medium\model.bin`。目标电脑无需安装 Python，但 NVIDIA GPU 模式仍需要兼容的显卡驱动和 CUDA/cuDNN 运行库。
+```text
+dist\SubtitleOverlay\
+```
 
-若发布包需要包含 FunASR，请先运行 `install-funasr.bat`，再运行 `build.bat`。这会显著增大发布包体积。
+移动软件时必须复制整个 `dist\SubtitleOverlay` 目录，不能只复制 EXE。模型不会自动打入发布包，需要放入：
+
+```text
+dist\SubtitleOverlay\models\模型名\
+```
+
+发布包若需要 FunASR，应先运行 `install-funasr.bat` 再运行 `build.bat`。PyTorch 和 FunASR 会显著增加发布包体积。阿里云 NLS 不需要本地模型，但目标电脑需要能访问阿里云 NLS 网关。

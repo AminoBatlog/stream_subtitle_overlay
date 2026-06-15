@@ -28,4 +28,9 @@ def ensure_data_dirs() -> Path:
     root = data_dir()
     root.mkdir(parents=True, exist_ok=True)
     (root / "logs").mkdir(exist_ok=True)
+    (root / "assets").mkdir(exist_ok=True)
     return root
+
+
+def custom_bubble_path() -> Path:
+    return ensure_data_dirs() / "assets" / "custom-bubble.png"
